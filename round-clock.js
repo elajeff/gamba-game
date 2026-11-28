@@ -20,7 +20,7 @@ export function nextServerTimeAnchor(serverTimeAnchor, performanceTimeAnchor, se
   };
 }
 
-export function calculateVisibleMultiplier(serverTime, roundStartedAt, growthPerSecond, maxMultiplier) {
-  const elapsed = Math.max(0, (serverTime - Number(roundStartedAt)) / 1000);
-  return Math.min(maxMultiplier, 1 + elapsed * growthPerSecond);
+export function calculateVisibleMultiplierCents(serverTime, roundStartedAt, growthCentsPerSecond, maxMultiplierCents) {
+  const elapsedMs = Math.max(0, serverTime - Number(roundStartedAt));
+  return Math.min(maxMultiplierCents, 100 + Math.floor(elapsedMs * growthCentsPerSecond / 1000));
 }
