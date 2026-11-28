@@ -114,7 +114,7 @@ export function createGameRenderer({
 
   function updateLoanOptions() {
     const game = getGame();
-    const canBorrow = game.ready && game.waitingForLoan && game.balance <= 0 && !game.gameOver && !game.active;
+    const canBorrow = game.ready && game.waitingForLoan && game.balance <= 0 && !game.gameOver && !game.activeRound;
     loanOptionButtons.forEach((button) => {
       const principal = Number(button.dataset.loan);
       const loan = loans[principal];
@@ -178,11 +178,12 @@ export function createGameRenderer({
       elements.loanDescription.textContent = "No active loans";
       elements.loanRounds.textContent = "—";
     }
+    const active = Boolean(game.activeRound);
     const canPlay = game.ready && !game.gameOver && !game.waitingForLoan && game.balance > 0 && !game.pendingStart && !game.initializing;
-    elements.holdButton.disabled = !game.ready || game.initializing || game.recoveredRound || (!game.active && (game.gameOver || game.waitingForLoan || game.balance <= 0));
-    elements.betInput.disabled = !canPlay || game.active;
-    elements.maxButton.disabled = !canPlay || game.active;
-    quickBetButtons.forEach((button) => { button.disabled = !canPlay || game.active; });
+    elements.holdButton.disabled = !game.ready || game.initializing || game.recoveredRound || (!active && (game.gameOver || game.waitingForLoan || game.balance <= 0));
+    elements.betInput.disabled = !canPlay || active;
+    elements.maxButton.disabled = !canPlay || active;
+    quickBetButtons.forEach((button) => { button.disabled = !canPlay || active; });
     updateLoanOptions();
   }
 

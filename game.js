@@ -82,12 +82,10 @@ const game = {
   sessionId: null,
   token: null,
   balance: STARTING_GOLD,
-  activeBet: 0,
   multiplier: 1,
   serverTimeAnchor: null,
   performanceTimeAnchor: null,
   activeRound: null,
-  active: false,
   recoveredRound: false,
   pendingStart: null,
   cashoutPending: false,
@@ -99,14 +97,12 @@ const game = {
   keyboardCode: null,
   animationFrameId: null,
   pollTimerId: null,
-  pollPending: false,
   pollAbortController: null,
   statusFailureCount: 0,
   eventSocket: null,
   eventReconnectTimer: null,
   eventReconnectAttempts: 0,
   settlingRoundId: null,
-  lastSettledRoundId: null,
   gameOver: false,
   waitingForLoan: false,
   activeLoans: [],
@@ -276,9 +272,9 @@ function applyState(state, profile = null, { updateModals = true } = {}) {
   updateUI();
 
   if (!updateModals) return;
-  if (game.gameOver && !game.active) {
+  if (game.gameOver && !game.activeRound) {
     showGameOver("GAME OVER", "This game has ended. Start a new game to begin another seed batch.", "Game over");
-  } else if (game.waitingForLoan && game.balance <= 0 && !game.active) {
+  } else if (game.waitingForLoan && game.balance <= 0 && !game.activeRound) {
     showBankruptcyPrompt();
   } else if (!game.waitingForLoan) {
     dialogs.closeAll();
@@ -319,22 +315,20 @@ function stopStatusPolling() {
   game.pollTimerId = null;
 }
 
-function cancelStatusPollingForCashout() {
+function cancelStatusPolling() {
   stopStatusPolling();
-  // Don't let a background status GET compete with the user's release request.
-  // It is read-only; aborting it cannot cancel or change the server-side round.
-  if (game.pollAbortController) game.pollAbortController.abort();
+  game.pollAbortController?.abort();
 }
 
 function scheduleAnimation() {
-  if (game.active && game.activeRound && !game.cashoutPending && game.animationFrameId === null) {
+  if (game.activeRound && !game.cashoutPending && game.animationFrameId === null) {
     game.animationFrameId = requestAnimationFrame(updateRoundFrame);
   }
 }
 
 function updateRoundFrame() {
   game.animationFrameId = null;
-  if (!game.active || !game.activeRound || game.cashoutPending) return;
+  if (!game.activeRound || game.cashoutPending) return;
   game.multiplier = calculateVisibleMultiplier(
     estimatedServerTime(),
     game.activeRound.startedAt,
@@ -348,7 +342,7 @@ function updateRoundFrame() {
 
 function scheduleStatusPoll() {
   stopStatusPolling();
-  if (!game.active || !game.activeRound || document.hidden || game.cashoutPending) return;
+  if (!game.activeRound || document.hidden || game.cashoutPending) return;
   const pushConnected = game.eventSocket?.readyState === WebSocket.OPEN;
   const baseDelay = pushConnected ? STATUS_POLL_MS : STATUS_FALLBACK_POLL_MS;
   const retryDelay = game.statusFailureCount > 0
@@ -357,18 +351,18 @@ function scheduleStatusPoll() {
   game.pollTimerId = setTimeout(async () => {
     game.pollTimerId = null;
     await pollRoundStatus();
-    if (game.active) scheduleStatusPoll();
+    if (game.activeRound) scheduleStatusPoll();
   }, retryDelay);
 }
 
 async function pollRoundStatus() {
-  if (!game.active || !game.activeRound || game.pollPending || game.cashoutPending) return;
-  game.pollPending = true;
+  if (!game.activeRound || game.pollAbortController || game.cashoutPending) return;
   const roundId = game.activeRound.id;
   const pollController = new AbortController();
   game.pollAbortController = pollController;
   try {
     const result = await api(`/api/round/status?id=${encodeURIComponent(roundId)}`, { signal: pollController.signal });
+    if (game.activeRound?.id !== roundId) return;
     game.statusFailureCount = 0;
     if (result.status === "running") {
       // Estimate server clock offset for a smoother display; only server responses settle a round.
@@ -379,13 +373,12 @@ async function pollRoundStatus() {
     await finishFromServerResult(result, roundId);
   } catch (error) {
     // Cash-out deliberately aborts a redundant status request. Don't surface that as a network failure.
-    if (game.cashoutPending || pollController.signal.aborted) return;
+    if (game.activeRound?.id !== roundId || game.cashoutPending || pollController.signal.aborted) return;
     game.statusFailureCount = Math.min(game.statusFailureCount + 1, 5);
     const retrySeconds = Math.min(30, (STATUS_POLL_MS * (2 ** game.statusFailureCount)) / 1000);
     setMessage(`Connection interrupted. Your round remains server-controlled. Retrying status in about ${retrySeconds}s. ${error.message}`, "danger");
   } finally {
     if (game.pollAbortController === pollController) game.pollAbortController = null;
-    game.pollPending = false;
   }
 }
 
@@ -404,8 +397,7 @@ function updateCommitment(snapshot) {
   renderFairness();
 }
 
-function activateExistingRound(activeRound, recovered = false) {
-  if (!activeRound?.id) return;
+function recoverRound(activeRound) {
   game.activeRound = {
     id: activeRound.id,
     stake: Number(activeRound.stake),
@@ -413,22 +405,16 @@ function activateExistingRound(activeRound, recovered = false) {
     commitment: activeRound.commitment || game.commitment,
     cashoutKey: null
   };
-  game.activeBet = Number(activeRound.stake);
-  game.active = true;
-  game.recoveredRound = Boolean(recovered);
+  game.recoveredRound = true;
   game.multiplier = calculateVisibleMultiplier(estimatedServerTime(), game.activeRound.startedAt, GROWTH_PER_SECOND, MAX_MULTIPLIER);
   elements.multiplier.classList.add("live");
   elements.multiplier.classList.remove("busted");
   elements.meterTrack.classList.remove("busted");
-  elements.holdButtonTitle.textContent = recovered ? "ROUND RECOVERED" : "RELEASE TO CASH OUT";
-  elements.multiplierCaption.textContent = recovered
-    ? "This round was interrupted. Its committed result will settle automatically; cash-out is disabled after recovery."
-    : "Release to cash out at the current multiplier.";
+  elements.holdButtonTitle.textContent = "ROUND RECOVERED";
+  elements.multiplierCaption.textContent = "This round was interrupted. Its committed result will settle automatically; cash-out is disabled after recovery.";
   setRoundStatus("RUNNING", "live");
-  setMessage(recovered
-    ? "Recovered an interrupted round. To prevent a delayed cash-out advantage, the server will settle it at its committed crash or x10 cap."
-    : `Bet placed: ${formatGold(game.activeBet)} gold.`, recovered ? "danger" : "success");
-  setHoldPressed(!recovered);
+  setMessage("Recovered an interrupted round. The server will settle it at its committed crash or x10 cap.", "danger");
+  setHoldPressed(false);
   scheduleAnimation();
   scheduleStatusPoll();
   updateUI();
@@ -491,7 +477,7 @@ function connectRoundEvents() {
     if (game.eventSocket !== socket) return;
     game.eventReconnectAttempts = 0;
     // Switch back to the low-traffic watchdog as soon as push delivery is healthy.
-    if (game.active) scheduleStatusPoll();
+    if (game.activeRound) scheduleStatusPoll();
   });
   socket.addEventListener("message", (event) => {
     let payload;
@@ -508,7 +494,7 @@ function connectRoundEvents() {
   socket.addEventListener("close", () => {
     if (game.eventSocket !== socket) return;
     game.eventSocket = null;
-    if (game.active) scheduleStatusPoll();
+    if (game.activeRound) scheduleStatusPoll();
     scheduleEventReconnect();
   });
   socket.addEventListener("error", () => {
@@ -523,7 +509,7 @@ async function openSession(snapshot, resumed) {
   await registerClientSeed();
   game.ready = true;
   if (!resumed) setMessage("Connected securely. Ready to play.", "success");
-  else if (snapshot.state.activeRound) activateExistingRound(snapshot.state.activeRound, true);
+  else if (snapshot.state.activeRound) recoverRound(snapshot.state.activeRound);
   else showRecoveredLastResult(snapshot.state);
   updateUI();
   renderFairness();
@@ -568,7 +554,7 @@ async function refreshState() {
   updateCommitment(snapshot);
   applyState(snapshot.state, snapshot.profile);
   if (snapshot.state.activeRound && (!game.activeRound || game.activeRound.id !== snapshot.state.activeRound.id)) {
-    activateExistingRound(snapshot.state.activeRound, true);
+    recoverRound(snapshot.state.activeRound);
   }
   return snapshot.state;
 }
@@ -595,7 +581,7 @@ function sendEarlyReleaseIntent() {
 }
 
 async function startRound(source, identifier = null) {
-  if (!game.ready || game.active || game.pendingStart || game.resetPending || game.gameOver || game.waitingForLoan || game.balance <= 0) return;
+  if (!game.ready || game.activeRound || game.pendingStart || game.resetPending || game.gameOver || game.waitingForLoan || game.balance <= 0) return;
   const stake = getBet();
   if (stake === null) {
     elements.betNote.textContent = `Enter a whole number between 1 and ${formatGold(game.balance)}.`;
@@ -637,6 +623,7 @@ async function startRound(source, identifier = null) {
 }
 
 async function handleStartResponse(response, pending) {
+  if (game.pendingStart !== pending) return;
   syncServerClock(response.serverTime);
   const event = pending.settlementEvent;
   const release = pending.releaseResult;
@@ -647,22 +634,19 @@ async function handleStartResponse(response, pending) {
   else if (event?.roundId === response.round?.id) settlement = event;
   else if (pending.releaseRequested && release?.releaseMode === "settled" && release.roundId && release.state) settlement = release;
 
-  game.pendingStart = null;
   if (settlement) {
-    await finishFromServerResult(settlement, settlement.roundId);
+    await finishFromServerResult(settlement, settlement.roundId, pending);
     return;
   }
+  game.pendingStart = null;
   activateStartedRound(response, pending);
   if (pending.releaseRequested) await cashOut();
 }
 
 function activateStartedRound(response, pending) {
-  game.activeBet = response.round.stake;
   game.balance = response.state.balance;
   game.activeRound = { ...response.round, cashoutKey: pending.releaseRequested ? pending.cashoutKey : null };
-  game.active = true;
   game.recoveredRound = false;
-  game.lastSettledRoundId = null;
   elements.multiplier.classList.add("live");
   setHoldPressed(true);
   elements.holdButtonTitle.textContent = "RELEASE TO CASH OUT";
@@ -677,8 +661,7 @@ function activateStartedRound(response, pending) {
 async function recoverFailedStart(error, pending) {
   const release = pending.releaseResult;
   if (pending.releaseRequested && release?.releaseMode === "settled" && release.roundId && release.state) {
-    game.pendingStart = null;
-    await finishFromServerResult(release, release.roundId);
+    await finishFromServerResult(release, release.roundId, pending);
     return;
   }
 
@@ -718,37 +701,39 @@ async function recoverFailedStart(error, pending) {
   setMessage(error.message || "The server could not start the round.", "danger");
 }
 
-async function finishFromServerResult(response, roundId) {
-  if (!roundId || game.lastSettledRoundId === roundId || game.settlingRoundId === roundId) return;
+async function finishFromServerResult(response, roundId, pending = null) {
+  const isCurrent = () => pending ? game.pendingStart === pending : game.activeRound?.id === roundId;
+  if (!roundId || !isCurrent() || game.settlingRoundId === roundId) return;
   const result = response.result || response.status;
   if (result === "running") return;
   game.settlingRoundId = roundId;
   try {
     if (!response.state) {
       const snapshot = await api("/api/state");
+      if (!isCurrent()) return;
       response.state = snapshot.state;
       updateCommitment(snapshot);
     }
   } catch (error) {
-    if (game.settlingRoundId === roundId) game.settlingRoundId = null;
-    setMessage(`Round settled, but refreshing the wallet failed. Reconnecting… ${error.message}`, "danger");
-    void refreshState().catch(() => {});
+    if (isCurrent()) {
+      setMessage(`Round settled, but refreshing the wallet failed. Reconnecting… ${error.message}`, "danger");
+      void refreshState().catch(() => {});
+    }
     return;
+  } finally {
+    if (game.settlingRoundId === roundId) game.settlingRoundId = null;
   }
   const historyItem = response.historyItem || (response.state.history || []).find((item) => item.roundId === roundId) || null;
   // Settling endpoints include a bust crash point. Avoid a second API request for presentation.
   const crashPoint = response.crashPoint;
 
-  game.lastSettledRoundId = roundId;
-  game.active = false;
   game.recoveredRound = false;
   game.cashoutPending = false;
   game.pendingStart = null;
   stopAnimation();
-  stopStatusPolling();
+  cancelStatusPolling();
   clearHoldState();
   game.activeRound = null;
-  game.activeBet = 0;
   elements.multiplier.classList.remove("live");
 
   applyState(response.state, response.profile, { updateModals: false });
@@ -785,13 +770,12 @@ async function finishFromServerResult(response, roundId) {
     dialogs.closeAll();
   }
   updateUI();
-  if (game.settlingRoundId === roundId) game.settlingRoundId = null;
 }
 
 function showCashoutPending() {
   // Give immediate feedback on release, while keeping the payout itself server-confirmed.
   stopAnimation();
-  cancelStatusPollingForCashout();
+  cancelStatusPolling();
   elements.holdButtonTitle.textContent = "CASHING OUT…";
   setHoldPressed(false);
   setRoundStatus("CASHING OUT");
@@ -809,7 +793,7 @@ async function cashOut() {
     requestEarlyRelease();
     return;
   }
-  if (!game.active || !game.activeRound || game.cashoutPending || game.recoveredRound) return;
+  if (!game.activeRound || game.cashoutPending || game.recoveredRound) return;
   const requestedMultiplierCents = getVisibleMultiplierCents();
   game.cashoutPending = true;
   showCashoutPending();
@@ -827,7 +811,7 @@ async function cashOut() {
   } catch (error) {
     // The WebSocket can confirm settlement before a slower HTTP cash-out times out.
     // Do not overwrite that result or reopen recovery UI after the round is already done.
-    if (game.lastSettledRoundId === roundId || !game.active || game.activeRound?.id !== roundId) return;
+    if (game.activeRound?.id !== roundId) return;
     game.cashoutPending = false;
     if (error.status === 409) {
       try {
@@ -838,11 +822,12 @@ async function cashOut() {
         }
       } catch { /* show the original message below */ }
     }
+    if (game.activeRound?.id !== roundId) return;
     elements.holdButtonTitle.textContent = "CHECKING RESULT";
     setRoundStatus("CHECKING");
     setMessage(`Cash-out wasn't confirmed yet. Checking the round state. ${error.message}`, "danger");
     await pollRoundStatus();
-    if (game.active && !game.cashoutPending) scheduleStatusPoll();
+    if (game.activeRound && !game.cashoutPending) scheduleStatusPoll();
   }
 }
 
@@ -860,7 +845,7 @@ function releaseHold(source, identifier = null) {
     requestEarlyRelease();
     return;
   }
-  if (!game.active || game.holdSource !== source) return;
+  if (!game.activeRound || game.holdSource !== source) return;
   if (source === "pointer" && game.activePointerId !== identifier) return;
   if (source === "keyboard" && game.keyboardCode !== identifier) return;
   void cashOut();
@@ -871,7 +856,7 @@ function releaseAnyHold() {
     requestEarlyRelease();
     return;
   }
-  if (game.active && game.holdSource) {
+  if (game.activeRound && game.holdSource) {
     void cashOut();
   }
 }
@@ -906,7 +891,7 @@ function showGameOver(eyebrow, copy, title = "Game over") {
 }
 
 async function acceptDefeat() {
-  if (!game.ready || game.endPending || game.active) return;
+  if (!game.ready || game.endPending || game.activeRound) return;
   game.endPending = true;
   elements.acceptDefeatButton.disabled = true;
   try {
@@ -933,7 +918,7 @@ async function acceptDefeat() {
 }
 
 function openLoanModal() {
-  if (game.balance > 0 || !game.waitingForLoan || game.gameOver || game.active) return;
+  if (game.balance > 0 || !game.waitingForLoan || game.gameOver || game.activeRound) return;
   if (hasUsedAllLoans()) return;
   updateLoanOptions();
   dialogs.showLoan();
@@ -945,7 +930,7 @@ function closeLoanModal() {
 }
 
 async function takeLoan(principal) {
-  if (!LOANS[principal] || game.loanPending || game.active) return;
+  if (!LOANS[principal] || game.loanPending || game.activeRound) return;
   game.loanPending = true;
   updateUI();
   try {
@@ -978,7 +963,7 @@ async function takeLoan(principal) {
 }
 
 async function startNewGame() {
-  if (!game.ready || game.resetPending || game.active || game.pendingStart) return;
+  if (!game.ready || game.resetPending || game.activeRound || game.pendingStart) return;
   game.resetPending = true;
   elements.newGameButton.disabled = true;
   try {
@@ -1071,7 +1056,7 @@ for (const eventName of ["selectstart", "contextmenu", "dragstart"]) {
 elements.holdButton.addEventListener("pointerdown", (event) => {
   if (event.pointerType === "mouse" && event.button !== 0) return;
   event.preventDefault();
-  if (game.active) {
+  if (game.activeRound) {
     retakeReleasedHold("pointer", event.pointerId);
     return;
   }
@@ -1087,8 +1072,8 @@ elements.holdButton.addEventListener("lostpointercapture", (event) => releaseHol
 elements.holdButton.addEventListener("keydown", (event) => {
   if (event.code !== "Space" && event.code !== "Enter") return;
   event.preventDefault();
-  if (!event.repeat && game.active) retakeReleasedHold("keyboard", event.code);
-  if (!event.repeat && !game.active && !game.pendingStart) void startRound("keyboard", event.code);
+  if (!event.repeat && game.activeRound) retakeReleasedHold("keyboard", event.code);
+  if (!event.repeat && !game.activeRound && !game.pendingStart) void startRound("keyboard", event.code);
 });
 window.addEventListener("keyup", (event) => {
   if (event.code === "Space" || event.code === "Enter") releaseHold("keyboard", event.code);
@@ -1101,10 +1086,10 @@ document.addEventListener("visibilitychange", () => {
     stopStatusPolling();
   } else {
     connectRoundEvents();
-    if (game.active && game.activeRound) {
+    if (game.activeRound) {
       // Reconcile immediately after backgrounding; WebSocket terminal events provide the
       // low-latency path, while status polling remains the resilience fallback.
-      void pollRoundStatus().finally(() => { if (game.active) scheduleStatusPoll(); });
+      void pollRoundStatus().finally(() => { if (game.activeRound) scheduleStatusPoll(); });
     }
   }
 });
