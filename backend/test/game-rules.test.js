@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calculatePayout, readRequestedMultiplierCents, resolveCashoutMultiplierCents } from "../src/game-rules.js";
-
-test("cash-out uses the lower of the server multiplier and the client display cap", () => {
-  assert.equal(resolveCashoutMultiplierCents(2.349, 200), 200);
-  assert.equal(resolveCashoutMultiplierCents(2.349, 900), 234);
-  assert.equal(resolveCashoutMultiplierCents(10, 1000), 1000);
-});
+import { calculatePayout, readRequestedMultiplierCents } from "../src/game-rules.js";
 
 test("cash-out input accepts whole cents and rejects invalid or missing values", () => {
   assert.equal(readRequestedMultiplierCents({ requestedMultiplierCents: 125 }), 125);

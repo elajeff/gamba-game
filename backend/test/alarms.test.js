@@ -2,88 +2,78 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { GameSession } from "../src/game-session.js";
 
-function alarmHarness({ round, now = Date.now() } = {}) {
-  const calls = { busted: 0, capped: 0, scheduled: [] };
-  const state = { balance: 888 };
-  const session = {
-    ctx: { storage: { async setAlarm(at) { calls.scheduled.push(Number(at)); } } },
-    getActiveRound() { return round || null; },
-    readState() { return state; },
-    settlementAt(value) {
-      const target = Math.min(10, Math.max(1, Number(value.crash_point) || 1));
-      return Number(value.started_at) + Math.max(0, Math.ceil(((target - 1) / 0.8) * 1000));
-    },
-    async settleBust(actualRound, actualState, at) {
-      calls.busted += 1;
-      calls.settledRound = actualRound;
-      calls.settledState = actualState;
-      calls.settledAt = at;
-    },
-    async settleAtCap(actualRound, actualState, at) {
-      calls.capped += 1;
-      calls.settledRound = actualRound;
-      calls.settledState = actualState;
-      calls.settledAt = at;
-    },
-    _now: now
-  };
-  return { session, calls };
+function roundHarness(round) {
+  const settled = [];
+  const scheduled = [];
+  const session = Object.assign(Object.create(GameSession.prototype), {
+    ctx: { storage: { async setAlarm(at) { scheduled.push(at); } } },
+    sql: { exec: () => ({ toArray: () => [round] }) },
+    getActiveRound: () => round,
+    readState: () => ({ balance: 888 }),
+    cachedIdempotent: () => null,
+    commitSettlement(actualRound, _state, result, multiplier, payout, _now, key) {
+      settled.push({ roundId: actualRound.id, result, multiplier, payout, key });
+      return { result, multiplier, payout };
+    }
+  });
+  return { session, settled, scheduled };
 }
 
 test("Durable Object alarm settles a crashed round without a browser request", async () => {
-  const startedAt = Date.now() - 5000;
-  const round = { id: "alarm-bust", started_at: startedAt, crash_point: 2.25 };
-  const { session, calls } = alarmHarness({ round });
+  const round = { id: "alarm-bust", started_at: Date.now() - 5000, crash_point: 2.25 };
+  const { session, settled } = roundHarness(round);
 
-  await GameSession.prototype.alarm.call(session);
+  await session.alarm();
 
-  assert.equal(calls.busted, 1);
-  assert.equal(calls.capped, 0);
-  assert.equal(calls.settledRound.id, "alarm-bust");
+  assert.deepEqual(settled, [{ roundId: round.id, result: "busted", multiplier: 2.25, payout: 0, key: null }]);
 });
 
-test("Durable Object alarm automatically settles a round at x10 when crash point is higher", async () => {
-  const startedAt = Date.now() - 20_000;
-  const round = { id: "alarm-cap", started_at: startedAt, crash_point: 25 };
-  const { session, calls } = alarmHarness({ round });
+test("cash-out, status and alarm agree at x10, including a crash at the same multiplier", async () => {
+  const key = "cashout-cap-00000001";
+  for (const [crashPoint, result, payout] of [[25, "cashed_out", 1000], [10, "busted", 0]]) {
+    const round = { id: "due", started_at: Date.now() - 20_000, crash_point: crashPoint, status: "running", stake: 100 };
+    const cashOut = roundHarness(round);
+    const status = roundHarness(round);
+    const alarm = roundHarness(round);
 
-  await GameSession.prototype.alarm.call(session);
+    const cashOutResult = await (await cashOut.session.cashOut({ roundId: round.id, requestedMultiplierCents: 975 }, key)).json();
+    const statusResult = await (await status.session.roundStatus(round.id)).json();
+    await alarm.session.alarm();
 
-  assert.equal(calls.busted, 0);
-  assert.equal(calls.capped, 1);
-  assert.equal(calls.settledRound.id, "alarm-cap");
+    assert.deepEqual(cashOutResult, { result, multiplier: 10, payout });
+    assert.deepEqual(statusResult, { status: result, ...cashOutResult });
+    assert.deepEqual(alarm.settled, [{ roundId: round.id, result, multiplier: 10, payout, key: null }]);
+    assert.equal(cashOut.settled[0].key, key);
+  }
 });
 
-test("an early Durable Object alarm reschedules until the crash/cap deadline", async () => {
-  const startedAt = Date.now() - 500;
-  const round = { id: "alarm-early", started_at: startedAt, crash_point: 5 };
-  const { session, calls } = alarmHarness({ round });
+test("an early Durable Object alarm reschedules until the crash deadline", async () => {
+  const round = { id: "alarm-early", started_at: Date.now() + 1000, crash_point: 1.02 };
+  const { session, settled, scheduled } = roundHarness(round);
 
-  await GameSession.prototype.alarm.call(session);
+  await session.alarm();
 
-  assert.equal(calls.busted, 0);
-  assert.equal(calls.capped, 0);
-  assert.equal(calls.scheduled.length, 1);
-  assert.ok(calls.scheduled[0] >= session.settlementAt(round));
+  assert.equal(session.settlementAt(round), round.started_at + 25);
+  assert.deepEqual(settled, []);
+  assert.equal(scheduled.length, 1);
+  assert.ok(scheduled[0] >= session.settlementAt(round));
 });
 
 test("an alarm after a round is already settled is a no-op", async () => {
-  const { session, calls } = alarmHarness({ round: null });
+  const { session, settled, scheduled } = roundHarness(null);
 
-  await GameSession.prototype.alarm.call(session);
+  await session.alarm();
 
-  assert.equal(calls.busted, 0);
-  assert.equal(calls.capped, 0);
-  assert.equal(calls.scheduled.length, 0);
+  assert.deepEqual(settled, []);
+  assert.deepEqual(scheduled, []);
 });
-
 
 test("replaying a round start restores its settlement alarm", async () => {
   const round = { id: "retry-round", started_at: Date.now(), crash_point: 3 };
-  const { session, calls } = alarmHarness({ round });
-  const response = await GameSession.prototype.replayRoundStart.call(session, { round: { id: round.id } });
+  const { session, scheduled } = roundHarness(round);
+  const response = await session.replayRoundStart({ round: { id: round.id } });
   assert.equal(response.status, 200);
-  assert.deepEqual(calls.scheduled, [session.settlementAt(round)]);
+  assert.deepEqual(scheduled, [session.settlementAt(round)]);
   session.ctx.storage.setAlarm = async () => { throw new Error("storage unavailable"); };
-  await assert.rejects(GameSession.prototype.replayRoundStart.call(session, { round: { id: round.id } }));
+  await assert.rejects(session.replayRoundStart({ round: { id: round.id } }));
 });

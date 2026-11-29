@@ -3,7 +3,7 @@ import { ApiError } from "./api-utils.js";
 // Gameplay settings shared by the session lifecycle and its focused tests.
 export const STARTING_GOLD = 888;
 export const MAX_MULTIPLIER = 10;
-export const GROWTH_PER_SECOND = 0.8;
+export const GROWTH_CENTS_PER_SECOND = 80;
 export const MAX_CLIENT_SEED_LENGTH = 128;
 export const PUBLIC_HISTORY_LIMIT = 10;
 export const STORED_HISTORY_LIMIT = 100;
@@ -16,12 +16,6 @@ export const LOANS = {
 // A fresh { "444": false, "888": false, "1500": false } object for tracking loans.
 export function emptyLoanFlags() {
   return Object.fromEntries(Object.keys(LOANS).map(principal => [principal, false]));
-}
-
-// The client-provided multiplier is only a ceiling; the server decides the actual payout.
-export function resolveCashoutMultiplierCents(serverLiveMultiplier, requestedMultiplierCents) {
-  const serverCents = Math.max(100, Math.min(MAX_MULTIPLIER * 100, Math.floor(serverLiveMultiplier * 100)));
-  return Math.min(serverCents, requestedMultiplierCents);
 }
 
 export function readRequestedMultiplierCents(body) {
