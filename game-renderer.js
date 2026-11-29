@@ -6,7 +6,7 @@ export function createGameRenderer({
   quickBetButtons,
   loanStatusElements,
   loans,
-  maxMultiplier,
+  maxMultiplierCents,
   getGame,
   formatGold,
   formatSignedGold,
@@ -151,14 +151,11 @@ export function createGameRenderer({
 
   function updateMultiplierDisplay() {
     const game = getGame();
-    // Keep the visible multiplier aligned with the cent-rounded cash-out ceiling.
-    const shownCents = Math.max(100, Math.min(maxMultiplier * 100, Math.floor(game.multiplier * 100)));
-    const shownMultiplier = shownCents / 100;
-    elements.multiplier.textContent = `x${shownMultiplier.toFixed(2)}`;
-    elements.meterTrack.setAttribute("aria-valuenow", shownMultiplier.toFixed(2));
-    const progress = ((shownMultiplier - 1) / (maxMultiplier - 1)) * 100;
-    const clamped = Math.max(0, Math.min(100, progress));
-    elements.meterFill.style.width = `${clamped}%`;
+    const shownMultiplier = (game.multiplierCents / 100).toFixed(2);
+    elements.multiplier.textContent = `x${shownMultiplier}`;
+    elements.meterTrack.setAttribute("aria-valuenow", shownMultiplier);
+    const progress = ((game.multiplierCents - 100) / (maxMultiplierCents - 100)) * 100;
+    elements.meterFill.style.width = `${progress}%`;
     elements.meterTrack.classList.toggle("busted", elements.multiplier.classList.contains("busted"));
   }
 

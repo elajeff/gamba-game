@@ -40,13 +40,15 @@ async function openGame(t, options = {}) {
   server.settle = () => {
     const round = server.round;
     const roundNumber = server.state.roundNumber + 1;
-    const item = { round: roundNumber, roundId: round.id, stake: round.stake, payout: round.stake,
-      multiplier: 1, net: 0, result: "CASHED OUT", repayments: [], at: Date.now() };
+    const multiplier = options.cashoutMultiplier ?? 1;
+    const payout = Math.floor(round.stake * Math.round(multiplier * 100) / 100);
+    const item = { round: roundNumber, roundId: round.id, stake: round.stake, payout,
+      multiplier, net: payout - round.stake, result: "CASHED OUT", repayments: [], at: Date.now() };
     server.state = { ...server.state, balance: server.state.balance + item.payout,
       roundNumber, history: [...server.state.history, item] };
     server.round = null;
-    return { result: "cashed_out", roundId: round.id, payout: round.stake, multiplier: 1,
-      net: 0, historyItem: item, state: server.state, serverTime: Date.now() };
+    return { result: "cashed_out", roundId: round.id, payout, multiplier,
+      net: item.net, historyItem: item, state: server.state, serverTime: Date.now() };
   };
   await page.routeWebSocket("**/api/round/events", socket => server.events.resolve(socket));
   await page.route("**/*", async route => {
@@ -182,4 +184,21 @@ test("a late cash-out response cannot replace a newer running round", { timeout:
 
   assert.equal(await page.locator("#round-status").textContent(), "RUNNING");
   assert.equal(await page.locator("#balance").textContent(), String(server.state.balance));
+});
+
+test("a confirmed x1.13 matches the board and history after cash-out and reload", { timeout: 15000 }, async t => {
+  const { page } = await openGame(t, { cashoutMultiplier: 1.13 });
+  await pressHold(page);
+  await page.waitForFunction(() => Number(document.querySelector("#multiplier").textContent.slice(1)) >= 1.13);
+  await page.keyboard.up("Space");
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "CASHED OUT");
+  assert.equal(await page.locator("#multiplier").textContent(), "x1.13");
+  assert.equal(await page.locator("#multiplier-caption").textContent(), "Cashed out at x1.13.");
+  assert.equal(await page.locator(".history-multiplier").textContent(), "x1.13");
+
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "LAST ROUND SETTLED");
+  assert.equal(await page.locator("#multiplier").textContent(), "x1.13");
+  assert.equal(await page.locator("#multiplier-caption").textContent(), "Last cash-out at x1.13.");
+  assert.equal(await page.locator(".history-multiplier").textContent(), "x1.13");
 });

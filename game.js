@@ -3,7 +3,7 @@ import { ApiError, createApiClient } from "./api-client.js";
 import { createGameRenderer } from "./game-renderer.js";
 import { initGalaxyCanvas } from "./galaxy-background.js";
 import { verifyFairnessHistory } from "./fairness-client.js";
-import { calculateVisibleMultiplier, estimateServerTime, nextServerTimeAnchor } from "./round-clock.js";
+import { calculateVisibleMultiplierCents, estimateServerTime, nextServerTimeAnchor } from "./round-clock.js";
 import { readLastReveal, readStoredSession, storeJson } from "./browser-storage.js";
 
 /*
@@ -15,8 +15,8 @@ const API_BASE = String(window.GAMBA_API_BASE || "").replace(/\/+$/, "");
 const SESSION_STORAGE_KEY = "gamba.backend-session.v1";
 const LAST_REVEAL_KEY = "gamba.last-reveal.v1";
 const STARTING_GOLD = 888;
-const GROWTH_PER_SECOND = 0.8;
-const MAX_MULTIPLIER = 10;
+const GROWTH_CENTS_PER_SECOND = 80;
+const MAX_MULTIPLIER_CENTS = 1000;
 // Lower request traffic; the server alarm settles rounds even when no browser is connected.
 const STATUS_POLL_MS = 1000;
 // If push events are not connected, poll more frequently so a short crash is not hidden
@@ -82,7 +82,7 @@ const game = {
   sessionId: null,
   token: null,
   balance: STARTING_GOLD,
-  multiplier: 1,
+  multiplierCents: 100,
   serverTimeAnchor: null,
   performanceTimeAnchor: null,
   activeRound: null,
@@ -127,7 +127,7 @@ const renderer = createGameRenderer({
   quickBetButtons,
   loanStatusElements,
   loans: LOANS,
-  maxMultiplier: MAX_MULTIPLIER,
+  maxMultiplierCents: MAX_MULTIPLIER_CENTS,
   getGame: () => game,
   formatGold,
   formatSignedGold,
@@ -249,11 +249,8 @@ function syncServerClock(serverTime) {
 }
 
 
-function getVisibleMultiplierCents() {
-  // Read the exact value already painted to the player, not a newer unrendered frame.
-  const match = /^x(\d+(?:\.\d{2})?)$/.exec(elements.multiplier.textContent.trim());
-  const visibleMultiplier = match ? Number(match[1]) : game.multiplier;
-  return Math.max(100, Math.min(MAX_MULTIPLIER * 100, Math.round(visibleMultiplier * 100)));
+function settledMultiplierCents(multiplier) {
+  return Math.max(100, Math.min(MAX_MULTIPLIER_CENTS, Math.round(Number(multiplier) * 100) || 100));
 }
 
 
@@ -300,7 +297,7 @@ function clearHoldState() {
 }
 
 function resetMultiplierBoard() {
-  game.multiplier = 1;
+  game.multiplierCents = 100;
   elements.multiplier.classList.remove("busted");
   updateMultiplierDisplay();
 }
@@ -329,11 +326,11 @@ function scheduleAnimation() {
 function updateRoundFrame() {
   game.animationFrameId = null;
   if (!game.activeRound || game.cashoutPending) return;
-  game.multiplier = calculateVisibleMultiplier(
+  game.multiplierCents = calculateVisibleMultiplierCents(
     estimatedServerTime(),
     game.activeRound.startedAt,
-    GROWTH_PER_SECOND,
-    MAX_MULTIPLIER
+    GROWTH_CENTS_PER_SECOND,
+    MAX_MULTIPLIER_CENTS
   );
   // This animation is cosmetic. Only the server decides if a cash-out beats the crash.
   updateMultiplierDisplay();
@@ -406,7 +403,9 @@ function recoverRound(activeRound) {
     cashoutKey: null
   };
   game.recoveredRound = true;
-  game.multiplier = calculateVisibleMultiplier(estimatedServerTime(), game.activeRound.startedAt, GROWTH_PER_SECOND, MAX_MULTIPLIER);
+  game.multiplierCents = calculateVisibleMultiplierCents(
+    estimatedServerTime(), game.activeRound.startedAt, GROWTH_CENTS_PER_SECOND, MAX_MULTIPLIER_CENTS
+  );
   elements.multiplier.classList.add("live");
   elements.multiplier.classList.remove("busted");
   elements.meterTrack.classList.remove("busted");
@@ -429,20 +428,21 @@ function showRecoveredLastResult(state) {
     setMessage("Connected to the game server. Ready to play.");
     return;
   }
-  game.multiplier = Math.min(MAX_MULTIPLIER, Math.max(1, Number(item.multiplier) || 1));
+  game.multiplierCents = settledMultiplierCents(item.multiplier);
+  const displayedMultiplier = (game.multiplierCents / 100).toFixed(2);
   elements.multiplier.classList.remove("live");
   updateMultiplierDisplay();
   if (item.result === "BUSTED") {
     elements.multiplier.classList.add("busted");
     elements.meterTrack.classList.add("busted");
-    elements.multiplierCaption.textContent = `Last round crashed at x${game.multiplier.toFixed(2)}.`;
+    elements.multiplierCaption.textContent = `Last round crashed at x${displayedMultiplier}.`;
     elements.holdButtonTitle.textContent = "BUST";
     setRoundStatus("BUST", "busted");
-    setMessage(`Recovered session: round ${item.round} crashed at x${game.multiplier.toFixed(2)}. Lost ${formatGold(item.stake)} gold.`, "danger");
+    setMessage(`Recovered session: round ${item.round} crashed at x${displayedMultiplier}. Lost ${formatGold(item.stake)} gold.`, "danger");
   } else {
     elements.multiplier.classList.remove("busted");
     elements.meterTrack.classList.remove("busted");
-    elements.multiplierCaption.textContent = `Last cash-out at x${game.multiplier.toFixed(2)}.`;
+    elements.multiplierCaption.textContent = `Last cash-out at x${displayedMultiplier}.`;
     elements.holdButtonTitle.textContent = "HOLD TO START";
     setRoundStatus("LAST ROUND SETTLED");
     setMessage(`Recovered session: last round paid ${formatGold(item.payout)} gold · net ${formatSignedGold(item.net)}.`, "success");
@@ -740,21 +740,22 @@ async function finishFromServerResult(response, roundId, pending = null) {
   const isBust = result === "busted";
   const multiplier = isBust
     ? (Number.isFinite(Number(crashPoint)) ? Number(crashPoint) : Math.max(1, Number(historyItem?.multiplier) || 1))
-    : Number(response.multiplier ?? historyItem?.multiplier ?? MAX_MULTIPLIER);
-  game.multiplier = Math.min(MAX_MULTIPLIER, Math.max(1, multiplier));
+    : response.multiplier ?? historyItem?.multiplier ?? MAX_MULTIPLIER_CENTS / 100;
+  game.multiplierCents = settledMultiplierCents(multiplier);
+  const displayedMultiplier = (game.multiplierCents / 100).toFixed(2);
   updateMultiplierDisplay();
 
   if (isBust) {
     elements.multiplier.classList.add("busted");
     elements.meterTrack.classList.add("busted");
-    elements.multiplierCaption.textContent = `Crashed at x${game.multiplier.toFixed(2)}.`;
+    elements.multiplierCaption.textContent = `Crashed at x${displayedMultiplier}.`;
     elements.holdButtonTitle.textContent = "BUST";
     setRoundStatus("BUST", "busted");
-    setMessage(`Crashed at x${game.multiplier.toFixed(2)}. You lost ${formatGold(historyItem?.stake ?? response.state?.history?.at(-1)?.stake ?? 0)} gold.`, "danger");
+    setMessage(`Crashed at x${displayedMultiplier}. You lost ${formatGold(historyItem?.stake ?? response.state?.history?.at(-1)?.stake ?? 0)} gold.`, "danger");
   } else {
     elements.multiplier.classList.remove("busted");
     elements.meterTrack.classList.remove("busted");
-    elements.multiplierCaption.textContent = `Cashed out at x${game.multiplier.toFixed(2)}.`;
+    elements.multiplierCaption.textContent = `Cashed out at x${displayedMultiplier}.`;
     elements.holdButtonTitle.textContent = "HOLD TO START";
     setRoundStatus("CASHED OUT");
     const payout = Number(response.payout ?? historyItem?.payout ?? 0);
@@ -794,7 +795,7 @@ async function cashOut() {
     return;
   }
   if (!game.activeRound || game.cashoutPending || game.recoveredRound) return;
-  const requestedMultiplierCents = getVisibleMultiplierCents();
+  const requestedMultiplierCents = game.multiplierCents;
   game.cashoutPending = true;
   showCashoutPending();
   if (!game.activeRound.cashoutKey) game.activeRound.cashoutKey = newIdempotencyKey();

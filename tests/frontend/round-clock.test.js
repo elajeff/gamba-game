@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  calculateVisibleMultiplier,
+  calculateVisibleMultiplierCents,
   estimateServerTime,
   nextServerTimeAnchor
 } from "../../round-clock.js";
@@ -33,7 +33,8 @@ test("invalid server timestamps are ignored", () => {
 });
 
 test("visible multiplier begins at x1, grows with elapsed time, and respects the cap", () => {
-  assert.equal(calculateVisibleMultiplier(900, 1_000, 0.8, 10), 1);
-  assert.equal(calculateVisibleMultiplier(2_000, 1_000, 0.8, 10), 1.8);
-  assert.equal(calculateVisibleMultiplier(20_000, 1_000, 0.8, 10), 10);
+  assert.equal(calculateVisibleMultiplierCents(900, 1_000, 80, 1000), 100);
+  assert.equal(calculateVisibleMultiplierCents(1_162, 1_000, 80, 1000), 112);
+  assert.equal(calculateVisibleMultiplierCents(1_163, 1_000, 80, 1000), 113);
+  assert.equal(calculateVisibleMultiplierCents(20_000, 1_000, 80, 1000), 1000);
 });
