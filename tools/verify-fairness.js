@@ -2,12 +2,9 @@
 import { createHash, createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { indexFairnessRecords, isHex32Bytes, isHouseEdge } from "../fairness-records.js";
 
 const MAX_CRASH_CENTS = 100_000_000;
-
-function isHexSeed(value) {
-  return typeof value === "string" && /^(?:[0-9a-f]{2}){32}$/i.test(value);
-}
 
 function crashPointFromDigest(digestHex, edgePercent) {
   // This intentionally uses Node's crypto and a separately written formula instead
@@ -22,11 +19,11 @@ function crashPointFromDigest(digestHex, edgePercent) {
 }
 
 export function calculateRoundOutcome(serverSeedHex, round, edgePercent = 1) {
-  if (!isHexSeed(serverSeedHex)) throw new Error("Server seed must be exactly 32 bytes encoded as hexadecimal.");
+  if (!isHex32Bytes(serverSeedHex)) throw new Error("Server seed must be exactly 32 bytes encoded as hexadecimal.");
   if (typeof round?.client_seed !== "string" || !Number.isSafeInteger(Number(round.nonce)) || Number(round.nonce) < 1) {
     throw new Error("Round must contain a client_seed and a positive integer nonce.");
   }
-  if (!Number.isInteger(edgePercent) || edgePercent < 0 || edgePercent > 10) {
+  if (!isHouseEdge(edgePercent)) {
     throw new Error("House edge must be an integer between 0 and 10 percent.");
   }
   const digest = createHmac("sha256", Buffer.from(serverSeedHex, "hex"))
@@ -36,7 +33,6 @@ export function calculateRoundOutcome(serverSeedHex, round, edgePercent = 1) {
 }
 
 export function verifyFairnessData(data) {
-  const failures = [];
   if (!data || !Array.isArray(data.seeds) || !Array.isArray(data.rounds)) {
     return {
       passed: false,
@@ -49,66 +45,36 @@ export function verifyFairnessData(data) {
     };
   }
 
-  const seedsByEpoch = new Map();
-  let verifiedSeeds = 0;
+  const { seedsByEpoch, roundRecords, failures } = indexFairnessRecords(data.seeds, data.rounds, data.houseEdgePercent);
+  const verifiedEpochs = new Set();
   let pendingSeeds = 0;
   let verifiedRounds = 0;
   let pendingRounds = 0;
 
-  for (const seed of data.seeds) {
-    const epoch = Number(seed?.epoch);
-    if (!Number.isSafeInteger(epoch) || epoch < 1 || seedsByEpoch.has(epoch)) {
-      failures.push(`Invalid or duplicate seed epoch: ${String(seed?.epoch)}`);
-      continue;
-    }
-    seedsByEpoch.set(epoch, seed);
-    if (typeof seed.revealed_seed !== "string") {
+  for (const [epoch, seed] of seedsByEpoch) {
+    if (seed.revealed_seed == null) {
       pendingSeeds += 1;
       continue;
     }
-    if (!isHexSeed(seed.revealed_seed)) {
-      failures.push(`Seed epoch ${epoch}: invalid revealed seed format.`);
-      continue;
-    }
+    if (!isHex32Bytes(seed.revealed_seed) || !isHex32Bytes(seed.commitment)) continue;
     const actualCommitment = createHash("sha256").update(seed.revealed_seed, "utf8").digest("hex");
-    if (actualCommitment !== String(seed.commitment || "").toLowerCase()) {
-      failures.push(`Seed epoch ${epoch}: commitment mismatch.`);
+    if (actualCommitment !== seed.commitment.toLowerCase()) {
+      failures.push(`Seed epoch ${epoch}: commitment mismatch`);
       continue;
     }
-    verifiedSeeds += 1;
+    verifiedEpochs.add(epoch);
   }
 
-  for (const round of data.rounds) {
-    const roundLabel = typeof round?.id === "string" ? round.id : "(missing round ID)";
-    const epoch = Number(round?.epoch);
-    const seed = seedsByEpoch.get(epoch);
-    if (!seed) {
-      failures.push(`Round ${roundLabel}: no seed record for epoch ${String(round?.epoch)}.`);
-      continue;
-    }
-    if (typeof seed.revealed_seed !== "string") {
+  for (const { round, seed, edge } of roundRecords) {
+    if (seed.revealed_seed == null) {
       pendingRounds += 1;
       continue;
     }
-    if (!isHexSeed(seed.revealed_seed)) continue; // The seed-format failure was already reported.
-    const commitment = createHash("sha256").update(seed.revealed_seed, "utf8").digest("hex");
-    if (commitment !== String(seed.commitment || "").toLowerCase()) continue;
-
-    if (round.status === "running" || round.crash_point === null || round.crash_point === undefined) {
-      pendingRounds += 1;
-      continue;
-    }
-    const edge = Number(round.edge_percent ?? data.houseEdgePercent ?? 1);
-    let calculated;
-    try {
-      calculated = calculateRoundOutcome(seed.revealed_seed, round, edge).crashPoint;
-    } catch (error) {
-      failures.push(`Round ${roundLabel}: ${error.message}`);
-      continue;
-    }
+    if (!verifiedEpochs.has(round.epoch)) continue;
+    const calculated = calculateRoundOutcome(seed.revealed_seed, round, edge).crashPoint;
     const recorded = Number(round.crash_point);
     if (!Number.isFinite(recorded) || Math.abs(calculated - recorded) > 1e-9) {
-      failures.push(`Round ${roundLabel}: crash point mismatch (recorded ${String(round.crash_point)}, calculated ${calculated.toFixed(2)}).`);
+      failures.push(`Round ${round.id}: crash point mismatch (recorded ${String(round.crash_point)}, calculated ${calculated.toFixed(2)}).`);
       continue;
     }
     verifiedRounds += 1;
@@ -117,7 +83,7 @@ export function verifyFairnessData(data) {
   return {
     passed: failures.length === 0,
     complete: failures.length === 0 && pendingSeeds === 0 && pendingRounds === 0,
-    verifiedSeeds,
+    verifiedSeeds: verifiedEpochs.size,
     verifiedRounds,
     pendingSeeds,
     pendingRounds,

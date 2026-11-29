@@ -33,6 +33,7 @@ Put the `seeds` and `rounds` from every page into one UTF-8 JSON file, unchanged
 ```
 
 An unrevealed seed is expected for the current epoch, so records depending on it are reported as pending rather than failed.
+Both verifiers report a duplicate epoch or a repeated nonce within an epoch as a failure. A round with a revealed seed must be settled.
 
 ## Run it
 

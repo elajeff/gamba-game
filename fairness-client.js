@@ -1,8 +1,6 @@
-// Browser-side verifier for the public fairness history. UI updates stay in game.js.
+import { indexFairnessRecords, isHex32Bytes } from "./fairness-records.js";
+
 function hexToBytes(hex) {
-  if (typeof hex !== "string" || !/^(?:[0-9a-f]{2})+$/i.test(hex)) {
-    throw new Error("Invalid hexadecimal server seed.");
-  }
   const bytes = new Uint8Array(hex.length / 2);
   for (let i = 0; i < bytes.length; i += 1) {
     bytes[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
@@ -40,52 +38,34 @@ export async function verifyFairnessHistory(api, onProgress = () => {}) {
     throw new Error(`History pagination incomplete (loaded ${rounds.length}/${totalRounds} rounds and ${seeds.length}/${totalSeeds} seeds). Try again.`);
   }
 
-  const seedsByEpoch = new Map(seeds.map((row) => [Number(row.epoch), row]));
-  let verifiedSeeds = 0;
+  const { seedsByEpoch, roundRecords, failures } = indexFairnessRecords(seeds, rounds, first.houseEdgePercent);
+  const verifiedKeys = new Map();
   let verifiedRounds = 0;
   let pendingRounds = 0;
-  const failures = [];
-  const invalidSeedEpochs = new Set();
 
-  for (const seedRow of seeds) {
-    if (typeof seedRow.revealed_seed !== "string") continue;
-    if (!/^(?:[0-9a-f]{2}){32}$/i.test(seedRow.revealed_seed)) {
-      failures.push(`Seed batch ${seedRow.epoch}: invalid revealed seed format`);
-      invalidSeedEpochs.add(Number(seedRow.epoch));
+  for (const [epoch, seed] of seedsByEpoch) {
+    if (!isHex32Bytes(seed.revealed_seed) || !isHex32Bytes(seed.commitment)) continue;
+    const expectedCommitment = await sha256HexUtf8(seed.revealed_seed);
+    if (expectedCommitment !== seed.commitment.toLowerCase()) {
+      failures.push(`Seed epoch ${epoch}: commitment mismatch`);
       continue;
     }
-    const expectedCommitment = await sha256HexUtf8(seedRow.revealed_seed);
-    if (expectedCommitment !== seedRow.commitment) {
-      failures.push(`Seed batch ${seedRow.epoch}: commitment mismatch`);
-      invalidSeedEpochs.add(Number(seedRow.epoch));
-      continue;
-    }
-    verifiedSeeds += 1;
+    const serverKey = await crypto.subtle.importKey("raw", hexToBytes(seed.revealed_seed), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    verifiedKeys.set(epoch, serverKey);
   }
 
-  for (const round of rounds) {
-    const epoch = Number(round.epoch);
-    const seedRow = seedsByEpoch.get(epoch);
-    if (!seedRow) {
-      failures.push(`Round ${round.id}: no seed commitment record for batch ${round.epoch}`);
-      continue;
-    }
-    if (typeof seedRow.revealed_seed !== "string") {
+  for (const { round, seed, edge } of roundRecords) {
+    if (seed.revealed_seed == null) {
       pendingRounds += 1;
       continue;
     }
-    if (invalidSeedEpochs.has(epoch)) continue;
-    if (round.crash_point === null || round.crash_point === undefined || round.status === "running") {
-      failures.push(`Round ${round.id}: revealed batch has an unsettled round`);
-      continue;
-    }
-    const serverKey = await crypto.subtle.importKey("raw", hexToBytes(seedRow.revealed_seed), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const serverKey = verifiedKeys.get(round.epoch);
+    if (!serverKey) continue;
     const digest = new Uint8Array(await crypto.subtle.sign("HMAC", serverKey, new TextEncoder().encode(`${round.client_seed}:${round.nonce}`)));
     const first13 = bytesToHex(digest).slice(0, 13);
     const random52 = BigInt(`0x${first13}`);
     const denominator = 1n << 52n;
-    const edge = Number(round.edge_percent ?? first.houseEdgePercent ?? 1);
-    const rtp = BigInt(Math.round(100 - edge));
+    const rtp = BigInt(100 - edge);
     let cents = (rtp * denominator) / (denominator - random52);
     if (cents < 100n) cents = 100n;
     if (cents > 100_000_000n) cents = 100_000_000n;
@@ -95,5 +75,5 @@ export async function verifyFairnessHistory(api, onProgress = () => {}) {
     else verifiedRounds += 1;
   }
 
-  return { verifiedSeeds, verifiedRounds, pendingRounds, failures };
+  return { verifiedSeeds: verifiedKeys.size, verifiedRounds, pendingRounds, failures };
 }
