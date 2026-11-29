@@ -13,7 +13,7 @@ The frontend is plain JavaScript on GitHub Pages. The backend is a Cloudflare Wo
 - Each session's Durable Object holds the balance, loans and rounds. Wallet changes run in SQLite transactions, and alarms settle a round if the browser disconnects.
 - Start, release, cash-out, loan, reset and end-game requests carry an idempotency key, so a retry can't charge twice.
 - A new start while a round is running is rejected with a 409. A release that arrives during startup is recorded and applied once the round exists.
-- The browser sends the multiplier it showed when you released. The server checks its own clock against the committed crash point first, then pays the lower of the two values. A release that arrives after the crash still loses.
+- The browser sends the multiplier it showed when you released. Before the round's deadline, the server pays the lower of the visible multiplier and its own. At the deadline, it settles at the committed crash or pays x10 if the crash point is higher.
 - Settlement is pushed over a WebSocket. During a round the browser also polls the round status, once a second while the socket is open and every 250 ms while it is down, and stops while the tab is hidden.
 - Each server seed is published as a SHA-256 commitment before use and revealed when it rotates (see below).
 

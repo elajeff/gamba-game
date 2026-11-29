@@ -6,7 +6,7 @@ import { decryptSeed, encryptSeed } from "./seed-crypto.js";
 import { initializeGameSessionSchema } from "./database-schema.js";
 import { readProfileData, recordSettledRound } from "./session-stats.js";
 import {
-  GROWTH_PER_SECOND,
+  GROWTH_CENTS_PER_SECOND,
   LOANS,
   MAX_CLIENT_SEED_LENGTH,
   MAX_MULTIPLIER,
@@ -15,8 +15,7 @@ import {
   STORED_HISTORY_LIMIT,
   calculatePayout,
   emptyLoanFlags,
-  readRequestedMultiplierCents,
-  resolveCashoutMultiplierCents
+  readRequestedMultiplierCents
 } from "./game-rules.js";
 
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{16,100}$/;
@@ -33,9 +32,9 @@ function requireState(state) {
   return state;
 }
 
-function liveMultiplierAt(round, now) {
-  const elapsedSeconds = Math.max(0, (now - Number(round.started_at)) / 1000);
-  return Math.min(MAX_MULTIPLIER, 1 + elapsedSeconds * GROWTH_PER_SECOND);
+function liveMultiplierCentsAt(round, now) {
+  const elapsedMs = Math.max(0, now - Number(round.started_at));
+  return Math.min(MAX_MULTIPLIER * 100, 100 + Math.floor(elapsedMs * GROWTH_CENTS_PER_SECOND / 1000));
 }
 
 export class GameSession {
@@ -71,9 +70,9 @@ export class GameSession {
   }
 
   settlementAt(round) {
-    const target = Math.min(MAX_MULTIPLIER, Math.max(1, Number(round.crash_point) || 1));
-    const durationMs = Math.ceil(((target - 1) / GROWTH_PER_SECOND) * 1000);
-    return Number(round.started_at) + Math.max(0, durationMs);
+    const targetCents = Math.min(MAX_MULTIPLIER * 100, Math.round(round.crash_point * 100));
+    const durationMs = Math.ceil((targetCents - 100) * 1000 / GROWTH_CENTS_PER_SECOND);
+    return Number(round.started_at) + durationMs;
   }
 
   async clearSettlementAlarm(settledRoundId) {
@@ -92,17 +91,7 @@ export class GameSession {
     if (!round) return;
     const state = this.readState();
     if (!state) return;
-    const now = Date.now();
-    const liveMultiplier = liveMultiplierAt(round, now);
-    // Preserve the same boundary rule as cash-out/status: crash check precedes the x10 cap.
-    if (liveMultiplier >= Number(round.crash_point)) {
-      this.settleBust(round, state, now);
-      return;
-    }
-    if (liveMultiplier >= MAX_MULTIPLIER) {
-      this.settleAtCap(round, state, now);
-      return;
-    }
+    if (this.settleIfDue(round, state, Date.now())) return;
     // Alarms are at-least-once; if the platform fires a little early, reschedule once the due time is reached.
     await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, this.settlementAt(round)));
   }
@@ -514,24 +503,22 @@ export class GameSession {
     if (!round) throw new ApiError(404, "round_not_found", "Round was not found.");
     if (round.status !== "running") throw new ApiError(409, "round_not_running", "This round is already settled.");
     const now = Date.now();
-    const liveMultiplier = liveMultiplierAt(round, now);
-    if (liveMultiplier >= round.crash_point) return json(this.settleBust(round, state, now, idempotencyKey));
-    // Never award more than either the visible release value or server time allows.
-    // A delayed network request can reduce latency-induced display jumps, but cannot
-    // make a late cash-out win after the server has reached the committed crash point.
-    const multiplierCents = resolveCashoutMultiplierCents(liveMultiplier, requestedMultiplierCents);
+    const settled = this.settleIfDue(round, state, now, idempotencyKey);
+    if (settled) return json(settled);
+    const multiplierCents = Math.min(liveMultiplierCentsAt(round, now), requestedMultiplierCents);
     const multiplier = multiplierCents / 100;
     const payout = calculatePayout(round.stake, multiplierCents);
     return json(this.commitSettlement(round, state, "cashed_out", multiplier, payout, now, idempotencyKey));
   }
 
-  settleBust(round, state, now, idempotencyKey = null) {
-    return this.commitSettlement(round, state, "busted", round.crash_point, 0, now, idempotencyKey);
-  }
-
-  settleAtCap(round, state, now) {
-    // Alarm and status settlement has no client ceiling, so it pays exactly x10.
-    return this.commitSettlement(round, state, "cashed_out", MAX_MULTIPLIER, calculatePayout(round.stake, MAX_MULTIPLIER * 100), now);
+  settleIfDue(round, state, now, idempotencyKey = null) {
+    if (now < this.settlementAt(round)) return null;
+    // A crash exactly at the cap wins the tie.
+    if (round.crash_point <= MAX_MULTIPLIER) {
+      return this.commitSettlement(round, state, "busted", round.crash_point, 0, now, idempotencyKey);
+    }
+    const payout = calculatePayout(round.stake, MAX_MULTIPLIER * 100);
+    return this.commitSettlement(round, state, "cashed_out", MAX_MULTIPLIER, payout, now, idempotencyKey);
   }
 
   async roundStatus(id) {
@@ -541,10 +528,10 @@ export class GameSession {
     const state = this.readState();
     if (round.status === "running") {
       const serverTime = Date.now();
-      const liveMultiplier = liveMultiplierAt(round, serverTime);
-      if (liveMultiplier >= round.crash_point) return json(this.settleBust(round, state, serverTime));
-      if (liveMultiplier >= MAX_MULTIPLIER) return json({ status: "cashed_out", ...this.settleAtCap(round, state, serverTime) });
-      return json({ status: "running", round: { id: round.id, startedAt: round.started_at, stake: round.stake }, multiplier: Math.floor(liveMultiplier * 100) / 100, serverTime });
+      const settled = this.settleIfDue(round, state, serverTime);
+      if (settled) return json({ status: settled.result, ...settled });
+      return json({ status: "running", round: { id: round.id, startedAt: round.started_at, stake: round.stake },
+        multiplier: liveMultiplierCentsAt(round, serverTime) / 100, serverTime });
     }
     const historyItem = state?.history?.find((item) => item.roundId === id) || null;
     return json({ status: round.status, result: round.status, roundId: id,
