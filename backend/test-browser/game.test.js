@@ -21,6 +21,7 @@ async function openGame(t, options = {}) {
   t.after(async () => {
     server.gate?.resolve();
     server.replayGate?.resolve();
+    server.cashoutGate?.resolve();
     await page.close();
   });
   const server = {
@@ -28,6 +29,9 @@ async function openGame(t, options = {}) {
     startKeys: [], cashoutKeys: [],
     gate: options.holdStart ? Promise.withResolvers() : null,
     replayGate: options.holdReplay ? Promise.withResolvers() : null,
+    cashoutGate: options.holdCashout ? Promise.withResolvers() : null,
+    cashoutStarted: Promise.withResolvers(),
+    events: Promise.withResolvers(),
     replaying: Promise.withResolvers(),
     started: Promise.withResolvers()
   };
@@ -35,14 +39,16 @@ async function openGame(t, options = {}) {
     serverTime: Date.now(), commitment: "test-commitment", epoch: 1 });
   server.settle = () => {
     const round = server.round;
-    const item = { round: 1, roundId: round.id, stake: round.stake, payout: round.stake,
+    const roundNumber = server.state.roundNumber + 1;
+    const item = { round: roundNumber, roundId: round.id, stake: round.stake, payout: round.stake,
       multiplier: 1, net: 0, result: "CASHED OUT", repayments: [], at: Date.now() };
-    server.state = { ...server.state, balance: 888, roundNumber: 1, history: [item] };
+    server.state = { ...server.state, balance: server.state.balance + item.payout,
+      roundNumber, history: [...server.state.history, item] };
     server.round = null;
     return { result: "cashed_out", roundId: round.id, payout: round.stake, multiplier: 1,
       net: 0, historyItem: item, state: server.state, serverTime: Date.now() };
   };
-  await page.routeWebSocket("**/api/round/events", () => {});
+  await page.routeWebSocket("**/api/round/events", socket => server.events.resolve(socket));
   await page.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -63,7 +69,8 @@ async function openGame(t, options = {}) {
     if (url.pathname === "/api/round/start") {
       server.startKeys.push(request.headers()["idempotency-key"]);
       if (!server.round) {
-        server.round = { id: "test-round", stake: request.postDataJSON().stake, startedAt: Date.now() };
+        server.round = { id: `test-round-${server.state.roundNumber + 1}`,
+          stake: request.postDataJSON().stake, startedAt: Date.now() };
         server.state.balance -= server.round.stake;
       }
       const response = { round: { ...server.round }, state: { ...server.state }, serverTime: Date.now() };
@@ -83,7 +90,10 @@ async function openGame(t, options = {}) {
     }
     if (url.pathname === "/api/round/cashout") {
       server.cashoutKeys.push(request.headers()["idempotency-key"]);
-      return reply(server.settle());
+      const result = server.settle();
+      server.cashoutStarted.resolve(result);
+      if (server.cashoutGate) await server.cashoutGate.promise;
+      return reply(result);
     }
     if (url.pathname === "/api/round/status") return reply({ status: "running", round: server.round, multiplier: 1, serverTime: Date.now() });
     throw new Error(`Unexpected request: ${url.pathname}`);
@@ -151,4 +161,25 @@ test("releasing while an uncertain start is being replayed still settles the rou
   server.replayGate.resolve();
   await expectSettled(page);
   assert.equal(new Set(server.startKeys).size, 1);
+});
+
+test("a late cash-out response cannot replace a newer running round", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t, { holdCashout: true });
+  await pressHold(page);
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "RUNNING");
+  await page.keyboard.up("Space");
+
+  const result = await server.cashoutStarted.promise;
+  (await server.events.promise).send(JSON.stringify({ type: "round-settled", ...result }));
+  await expectSettled(page);
+
+  await pressHold(page);
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "RUNNING");
+  const lateResponse = page.waitForResponse("**/api/round/cashout");
+  server.cashoutGate.resolve();
+  await (await lateResponse).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+
+  assert.equal(await page.locator("#round-status").textContent(), "RUNNING");
+  assert.equal(await page.locator("#balance").textContent(), String(server.state.balance));
 });
