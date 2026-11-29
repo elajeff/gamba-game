@@ -27,6 +27,11 @@ export function readRequestedMultiplierCents(body) {
 }
 
 
+export function maxStakeForSafeBalance(balance) {
+  // The stake is deducted first, so an x10 payout can add nine times the stake to the starting balance.
+  return Math.max(0, Math.floor((Number.MAX_SAFE_INTEGER - balance) / (MAX_MULTIPLIER - 1)));
+}
+
 export function calculatePayout(stake, multiplierCents) {
   return Number(BigInt(stake) * BigInt(multiplierCents) / 100n);
 }
