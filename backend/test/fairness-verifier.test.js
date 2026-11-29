@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { verifyFairnessHistory } from "../../fairness-client.js";
 import { calculateRoundOutcome, verifyFairnessData } from "../../tools/verify-fairness.js";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -59,4 +60,30 @@ test("standalone verifier catches a seed commitment mismatch", () => {
   const report = verifyFairnessData(data);
   assert.equal(report.passed, false);
   assert.match(report.failures.join(" "), /commitment mismatch/);
+});
+
+test("both verifiers flag duplicate records and unsettled rounds in a revealed epoch", async () => {
+  const data = validExport();
+  const [seed] = data.seeds;
+  const [round] = data.rounds;
+  data.seeds.push({ ...seed });
+  data.rounds.push(
+    { ...round, id: "duplicate-nonce" },
+    { ...round, id: "unsettled", nonce: round.nonce + 1, status: "running", crash_point: null }
+  );
+
+  const cli = verifyFairnessData(data);
+  const browser = await verifyFairnessHistory(async () => data);
+
+  assert.equal(cli.passed, false);
+  assert.deepEqual(browser.failures, cli.failures);
+  assert.equal(browser.failures.length, 3);
+  assert.match(browser.failures[0], /duplicate seed epoch/);
+  assert.match(browser.failures[1], /duplicate nonce/);
+  assert.match(browser.failures[2], /unsettled round/);
+  for (const report of [cli, browser]) {
+    assert.equal(report.verifiedSeeds, 1);
+    assert.equal(report.verifiedRounds, 1);
+    assert.equal(report.pendingRounds, 0);
+  }
 });
