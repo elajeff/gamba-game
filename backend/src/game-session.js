@@ -15,6 +15,7 @@ import {
   STORED_HISTORY_LIMIT,
   calculatePayout,
   emptyLoanFlags,
+  maxStakeForSafeBalance,
   readRequestedMultiplierCents
 } from "./game-rules.js";
 
@@ -363,6 +364,10 @@ export class GameSession {
     const stake = body?.stake;
     if (!Number.isSafeInteger(stake) || stake < 1) throw new ApiError(400, "invalid_stake", "Stake must be a whole number of at least 1.");
     if (stake > state.balance) throw new ApiError(409, "insufficient_balance", "Stake exceeds the current balance.");
+    const maxStake = maxStakeForSafeBalance(state.balance);
+    if (stake > maxStake) {
+      throw new ApiError(409, "stake_above_safe_limit", `This wallet can stake up to ${maxStake} gold without losing payout precision.`);
+    }
 
     const epoch = state.currentEpoch;
     const clientSeed = state.clientSeed;
@@ -382,7 +387,7 @@ export class GameSession {
     this.ctx.storage.transactionSync(() => {
       // Recheck under the serialized SQLite transaction to reject concurrent starts.
       const latest = this.readState();
-      if (!latest || latest.gameOver || latest.waitingForLoan || latest.balance < stake ||
+      if (!latest || latest.gameOver || latest.waitingForLoan || latest.balance !== state.balance ||
           latest.currentEpoch !== epoch || latest.roundNumber + 1 !== nonce ||
           latest.clientSeed !== clientSeed || this.getActiveRound()) {
         throw new ApiError(409, "round_state_changed", "Game state changed; refresh and try again.");
