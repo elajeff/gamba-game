@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "playwright": "1.65.0",
-    "wrangler": "4.151.0"
+    "wrangler": "4.171.0"
   },
   "overrides": {
     "undici": "7.30.1"
