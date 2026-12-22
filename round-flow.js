@@ -117,19 +117,21 @@ export function createRoundFlow({
     scheduleAnimation();
   }
 
+  // statusFailureCount is capped where it is raised.
+  function statusPollDelay() {
+    const pushConnected = game.eventSocket?.readyState === WebSocket.OPEN;
+    const baseDelay = pushConnected ? STATUS_POLL_MS : STATUS_FALLBACK_POLL_MS;
+    return Math.min(30_000, baseDelay * (2 ** game.statusFailureCount));
+  }
+
   function scheduleStatusPoll() {
     stopStatusPolling();
     if (!game.activeRound || document.hidden || game.cashoutPending) return;
-    const pushConnected = game.eventSocket?.readyState === WebSocket.OPEN;
-    const baseDelay = pushConnected ? STATUS_POLL_MS : STATUS_FALLBACK_POLL_MS;
-    const retryDelay = game.statusFailureCount > 0
-      ? Math.min(30_000, baseDelay * (2 ** Math.min(game.statusFailureCount, 5)))
-      : baseDelay;
     game.pollTimerId = setTimeout(async () => {
       game.pollTimerId = null;
       await pollRoundStatus();
       if (game.activeRound) scheduleStatusPoll();
-    }, retryDelay);
+    }, statusPollDelay());
   }
 
   async function pollRoundStatus() {
@@ -152,8 +154,7 @@ export function createRoundFlow({
       // Cash-out deliberately aborts a redundant status request. Don't surface that as a network failure.
       if (game.activeRound?.id !== roundId || game.cashoutPending || pollController.signal.aborted) return;
       game.statusFailureCount = Math.min(game.statusFailureCount + 1, 5);
-      const retrySeconds = Math.min(30, (STATUS_POLL_MS * (2 ** game.statusFailureCount)) / 1000);
-      setMessage(`Connection interrupted. Your round remains server-controlled. Retrying status in about ${retrySeconds}s. ${error.message}`, "danger");
+      setMessage(`Connection interrupted. Your round remains server-controlled. Retrying status in about ${statusPollDelay() / 1000}s. ${error.message}`, "danger");
     } finally {
       if (game.pollAbortController === pollController) game.pollAbortController = null;
     }
