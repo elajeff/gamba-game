@@ -183,6 +183,23 @@ test("a second touch retries a failed cash-out with the same key", { timeout: 15
   assert.equal(new Set(server.cashoutKeys).size, 1);
 });
 
+test("a crash during a hold shows the bust and the release sends no cash-out", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t);
+  await pressHold(page);
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "RUNNING");
+  const { id, stake } = server.round;
+  const item = { round: 1, roundId: id, stake, payout: 0, multiplier: 1.4, net: -stake, result: "BUSTED", repayments: [], at: Date.now() };
+  (await server.events.promise).send(JSON.stringify({ type: "round-settled", result: "busted", roundId: id, crashPoint: 1.4,
+    payout: 0, net: -stake, historyItem: item, state: { ...server.state, roundNumber: 1, history: [item] } }));
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "BUST");
+  await page.keyboard.up("Space");
+
+  assert.equal(await page.locator("#multiplier").textContent(), "x1.40");
+  assert.equal(await page.locator("#balance").textContent(), "800");
+  assert.equal(await page.locator("#round-message").textContent(), "Crashed at x1.40. You lost 88 gold.");
+  assert.equal(server.cashoutKeys.length, 0);
+});
+
 test("a late cash-out response cannot replace a newer running round", { timeout: 15000 }, async t => {
   const { page, server } = await openGame(t, { holdCashout: true });
   await pressHold(page);

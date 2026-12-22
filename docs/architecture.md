@@ -6,7 +6,8 @@
 
 ## Source layout
 
-- `game.js` owns game state and round flow, keeping temporary start data in `pendingStart`.
+- `game.js` owns game state and handles the session, loans, new games and input.
+- `round-flow.js` runs a round from press to settlement: start, hold, cash-out, status polling and recovery. It works on the state in `game.js` and keeps temporary start data in `pendingStart`.
 - `round-clock.js` contains the small, pure calculations used to estimate server time and render the visible multiplier. It does not decide whether a cash-out succeeds; only the server does.
 - `browser-storage.js` handles saving and restoring the guest session, the last revealed fairness seed, and the commitment and client seed first seen for each game. Storage failures do not replace the server as the source of truth.
 - `api-client.js` handles authenticated HTTP requests, timeouts, idempotent retries and API errors; it reads the current session token through a small callback instead of owning game state.
