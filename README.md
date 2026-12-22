@@ -82,7 +82,7 @@ The Worker is deployed with Wrangler and the frontend is served by GitHub Pages 
 
 ## Limitations
 
-- The fairness check proves that the published records match their commitments. It can't prove that no round was left out of the history or that the deployed code never changed.
+- The fairness check proves that the published records match their commitments and that no round is missing between two others. Rounds missing from the end of a game are only caught by the browser that played them. It can't prove that the deployed code never changed.
 - The multiplier on screen is an estimate from the server's start time; network delay can make the crash notice arrive late.
 - Sessions are anonymous and live in one browser profile. They don't sync between devices.
 - There is no rate limiting, so heavy automated traffic could use up the Cloudflare free-tier quota. See [SECURITY.md](SECURITY.md).

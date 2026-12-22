@@ -1,6 +1,6 @@
 # Checking fairness
 
-`tools/verify-fairness.js` checks an export with Node, separately from the browser and Worker code. The game also has a "Verify past rounds" button, which compares each commitment and client seed with the ones the browser saved before the first round. The script only sees the export, so it can't make that comparison.
+`tools/verify-fairness.js` checks an export with Node, separately from the browser and Worker code. The game also has a "Verify past rounds" button, which compares each commitment and client seed with the ones the browser saved before the first round, and checks that the last round it played is in the history. The script only sees the export, so it can't make those comparisons.
 
 ## Input format
 
@@ -51,4 +51,4 @@ The command prints a JSON report with the number of verified seed epochs and rou
 
 ## What this does not prove
 
-A passing check shows that the records you supply match their commitments and the published formula; it can't show that no round was left out of the export or that the deployed code never changed.
+A passing check shows that the records you supply match their commitments and the published formula; a round missing between two others is reported. It can't show that no round was left off the end of a game or that the deployed code never changed.

@@ -34,6 +34,13 @@ export function rememberSeenSeed(localStore, key, sessionId, epoch, seen) {
   storeJson(localStore, key, { sessionId, seeds: { ...seeds, [epoch]: seen } });
 }
 
+export function rememberLastRound(localStore, key, sessionId, { epoch, nonce }) {
+  const seeds = readSeenSeeds(localStore, key, sessionId);
+  // A replayed start can arrive after another tab has played a later round.
+  if (!seeds[epoch] || seeds[epoch].lastRound >= nonce) return;
+  storeJson(localStore, key, { sessionId, seeds: { ...seeds, [epoch]: { ...seeds[epoch], lastRound: nonce } } });
+}
+
 export function storeJson(localStore, key, value) {
   localStore.setItem(key, JSON.stringify(value));
 }
