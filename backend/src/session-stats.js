@@ -34,6 +34,11 @@ export function recordSettledRound(sql, round, item) {
   )`);
 }
 
+// For a repayment made while borrowing, which belongs to no round.
+export function recordLoanFees(sql, fees, now) {
+  sql.exec("UPDATE session_stats SET net_result=net_result-?,updated_at=? WHERE id=1", fees, now);
+}
+
 export function readProfileData(sql) {
   const row = sql.exec("SELECT * FROM session_stats WHERE id=1").toArray()[0] || {};
   const rounds = Number(row.rounds_played || 0);

@@ -4,7 +4,7 @@ import { logOperationalError, logUnexpectedRequestError } from "./request-loggin
 import { ApiError, json, readJsonLimited } from "./api-utils.js";
 import { decryptSeed, encryptSeed } from "./seed-crypto.js";
 import { initializeGameSessionSchema } from "./database-schema.js";
-import { readProfileData, recordSettledRound } from "./session-stats.js";
+import { readProfileData, recordLoanFees, recordSettledRound } from "./session-stats.js";
 import {
   GROWTH_CENTS_PER_SECOND,
   LOANS,
@@ -15,6 +15,7 @@ import {
   STORED_HISTORY_LIMIT,
   calculatePayout,
   emptyLoanFlags,
+  loanFees,
   maxStakeForSafeBalance,
   readRequestedMultiplierCents
 } from "./game-rules.js";
@@ -455,8 +456,7 @@ export class GameSession {
     const expired = state.activeLoans.find(loan => loan.roundsLeft <= 0 && state.balance < loan.repayment);
     if (expired && state.balance > 0) state.gameOver = true;
     state.waitingForLoan = state.balance <= 0 && !state.gameOver;
-    const repaymentTotal = repayments.reduce((total, item) => total + item.repayment, 0);
-    const net = payout - round.stake - repaymentTotal;
+    const net = payout - round.stake - loanFees(repayments);
     const historyItem = { round: state.roundNumber, roundId: round.id, stake: round.stake, payout, multiplier, net, result, repayments, at: now };
     state.history.push(historyItem);
     if (state.history.length > STORED_HISTORY_LIMIT) state.history = state.history.slice(-STORED_HISTORY_LIMIT);
@@ -584,6 +584,10 @@ export class GameSession {
     const response = { state: this.publicState(state), loan: { ...loan, roundsLeft: loan.rounds + extension }, extension, immediateRepayments, defaulted: state.gameOver };
     this.ctx.storage.transactionSync(() => {
       this.writeState(state);
+      if (immediateRepayments.length) {
+        recordLoanFees(this.sql, loanFees(immediateRepayments), Date.now());
+        response.profile = readProfileData(this.sql);
+      }
       this.storeIdempotent(idempotencyKey, "loan", response);
     });
     return json(response);

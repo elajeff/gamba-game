@@ -18,6 +18,11 @@ export function emptyLoanFlags() {
   return Object.fromEntries(Object.keys(LOANS).map(principal => [principal, false]));
 }
 
+// The borrowed gold is not a loss when it is repaid; only the fee is.
+export function loanFees(repayments) {
+  return repayments.reduce((total, item) => total + item.repayment - item.principal, 0);
+}
+
 export function readRequestedMultiplierCents(body) {
   const requestedCents = body?.requestedMultiplierCents;
   if (!Number.isSafeInteger(requestedCents) || requestedCents < 100 || requestedCents > MAX_MULTIPLIER * 100) {
