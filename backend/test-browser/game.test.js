@@ -94,6 +94,7 @@ async function openGame(t, options = {}) {
     }
     if (url.pathname === "/api/round/cashout") {
       server.cashoutKeys.push(request.headers()["idempotency-key"]);
+      if (options.failFirstCashout && server.cashoutKeys.length === 1) return reply({ error: "test_unavailable" }, 503);
       const result = server.settle();
       server.cashoutStarted.resolve(result);
       if (server.cashoutGate) await server.cashoutGate.promise;
@@ -165,6 +166,21 @@ test("releasing while an uncertain start is being replayed still settles the rou
   server.replayGate.resolve();
   await expectSettled(page);
   assert.equal(new Set(server.startKeys).size, 1);
+});
+
+test("a second touch retries a failed cash-out with the same key", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t, { failFirstCashout: true });
+  const touch = (type, pointerId) => page.locator("#hold-button").dispatchEvent(type, { pointerId, pointerType: "touch" });
+  await touch("pointerdown", 1);
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "RUNNING");
+  await touch("pointerup", 1);
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "CHECKING");
+  await touch("pointerdown", 2);
+  await touch("pointerup", 2);
+  await expectSettled(page);
+  assert.equal(server.startKeys.length, 1);
+  assert.equal(server.cashoutKeys.length, 2);
+  assert.equal(new Set(server.cashoutKeys).size, 1);
 });
 
 test("a late cash-out response cannot replace a newer running round", { timeout: 15000 }, async t => {
