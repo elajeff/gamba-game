@@ -27,11 +27,9 @@ jobs:
       - name: Audit dependencies
         working-directory: backend
         run: npm audit --audit-level=high
-      - name: Check JavaScript syntax
-        run: |
-          for file in *.js backend/src/*.js tools/*.js; do
-            node --check "$file"
-          done
+      - name: Lint
+        working-directory: backend
+        run: npm run lint
       - name: Install Chromium
         working-directory: backend
         run: npx playwright install --with-deps chromium
