@@ -23,6 +23,7 @@ export function createRoundFlow({
   getBet,
   registerClientSeed,
   saveLastRound,
+  saveShownResult,
   updateCommitment,
   applyState,
   refreshState,
@@ -281,6 +282,7 @@ export function createRoundFlow({
 
   async function handleStartResponse(response, pending) {
     saveLastRound(response.round);
+    pending.round = response.round;
     if (game.pendingStart !== pending) return;
     syncServerClock(response.serverTime);
     const event = pending.settlementEvent;
@@ -384,6 +386,7 @@ export function createRoundFlow({
     const historyItem = response.historyItem || (response.state.history || []).find((item) => item.roundId === roundId) || null;
     // Settling endpoints include a bust crash point. Avoid a second API request for presentation.
     const crashPoint = response.crashPoint;
+    const round = pending ? pending.round : game.activeRound;
 
     game.recoveredRound = false;
     game.cashoutPending = false;
@@ -402,6 +405,9 @@ export function createRoundFlow({
     game.multiplierCents = settledMultiplierCents(multiplier);
     const displayedMultiplier = (game.multiplierCents / 100).toFixed(2);
     updateMultiplierDisplay();
+    const payout = Number(response.payout ?? historyItem?.payout ?? 0);
+    // A round recovered after a reload has no round number to save it under.
+    if (round?.nonce) saveShownResult(round, isBust ? { crashPoint: game.multiplierCents / 100 } : { payout });
 
     if (isBust) {
       elements.multiplier.classList.add("busted");
@@ -416,7 +422,6 @@ export function createRoundFlow({
       elements.multiplierCaption.textContent = `Cashed out at x${displayedMultiplier}.`;
       elements.holdButtonTitle.textContent = "HOLD TO START";
       setRoundStatus("CASHED OUT");
-      const payout = Number(response.payout ?? historyItem?.payout ?? 0);
       const net = response.net ?? historyItem?.net ?? 0;
       setMessage(`Payout ${formatGold(payout)} gold · net ${formatSignedGold(net)}.`, "success");
     }

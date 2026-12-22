@@ -26,7 +26,7 @@ async function openGame(t, options = {}) {
   });
   const server = {
     state: { ...initialState(), ...options.state }, round: null,
-    commitment: "a".repeat(64),    startKeys: [], cashoutKeys: [], clientSeeds: [], resets: 0, sessionRequests: 0, stateGate: null,
+    commitment: "a".repeat(64),    startKeys: [], cashoutKeys: [], clientSeeds: [], records: [], resets: 0, sessionRequests: 0, stateGate: null,
     gate: options.holdStart ? Promise.withResolvers() : null,
     replayGate: options.holdReplay ? Promise.withResolvers() : null,
     cashoutGate: options.holdCashout ? Promise.withResolvers() : null,
@@ -73,7 +73,7 @@ async function openGame(t, options = {}) {
       if (server.stateGate) await server.stateGate.promise;
       return reply(snapshot);
     }
-    if (url.pathname === "/api/fairness") return reply({ totalSeeds: 1, totalRounds: 0, rounds: [],
+    if (url.pathname === "/api/fairness") return reply({ totalSeeds: 1, totalRounds: server.records.length, rounds: server.records,
       seeds: [{ epoch: 1, commitment: server.commitment, revealed_seed: null }] });
     if (url.pathname === "/api/client-seed") {
       server.clientSeeds.push(request.postDataJSON().clientSeed);
@@ -229,6 +229,19 @@ test("a round played here but left out of the history fails verification", { tim
   await page.locator(".fairness-panel-summary").click();
   await page.locator("#verify-fairness-button").click();
   await page.waitForFunction(() => document.querySelector("#verify-fairness-status").textContent.includes("round 1 was played here but is missing"));
+});
+
+test("a cash-out recorded as a bust fails verification", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t);
+  await pressHold(page);
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "RUNNING");
+  await page.keyboard.up("Space");
+  await expectSettled(page);
+  server.records = [{ id: "test-round-1", epoch: 1, nonce: 1, client_seed: server.state.clientSeed,
+    status: "busted", crash_point: 1, stake: 88, payout: 0 }];
+  await page.locator(".fairness-panel-summary").click();
+  await page.locator("#verify-fairness-button").click();
+  await page.waitForFunction(() => document.querySelector("#verify-fairness-status").textContent.includes("differs from the one shown"));
 });
 
 test("a client seed the server supplies for a new game is replaced", { timeout: 15000 }, async t => {

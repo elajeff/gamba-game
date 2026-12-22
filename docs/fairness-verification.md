@@ -1,6 +1,6 @@
 # Checking fairness
 
-`tools/verify-fairness.js` checks an export with Node, separately from the browser and Worker code. The game also has a "Verify past rounds" button, which compares each commitment and client seed with the ones the browser saved before the first round, and checks that the last round it played is in the history. The script only sees the export, so it can't make those comparisons.
+`tools/verify-fairness.js` checks an export with Node, separately from the browser and Worker code. The game also has a "Verify past rounds" button, which compares each commitment and client seed with the ones the browser saved before the first round, checks that the last round it played is in the history, and compares each result with the one it showed. The script only sees the export, so it can't make those comparisons.
 
 ## Input format
 
@@ -33,7 +33,7 @@ Put the `seeds` and `rounds` from every page into one UTF-8 JSON file, unchanged
 ```
 
 An unrevealed seed is expected for the current epoch, so records depending on it are reported as pending rather than failed.
-Both verifiers report a duplicate epoch or a repeated nonce within an epoch as a failure. A round with a revealed seed must be settled.
+Both verifiers report a duplicate epoch or a repeated nonce within an epoch as a failure. A round with a revealed seed must be settled. When a round includes its `stake` and `payout`, as the API returns them, both also check that a bust paid nothing and that a cash-out didn't pay more than the crash point or the x10 cap allows.
 
 ## Run it
 
@@ -51,4 +51,4 @@ The command prints a JSON report with the number of verified seed epochs and rou
 
 ## What this does not prove
 
-A passing check shows that the records you supply match their commitments and the published formula; a round missing between two others is reported. It can't show that no round was left off the end of a game or that the deployed code never changed.
+A passing check shows that the records you supply match their commitments and the published formula; a round missing between two others is reported. It can't show that no round was left off the end of a game, that the player saw the same results, or that the deployed code never changed.

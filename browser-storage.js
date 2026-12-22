@@ -41,6 +41,13 @@ export function rememberLastRound(localStore, key, sessionId, { epoch, nonce }) 
   storeJson(localStore, key, { sessionId, seeds: { ...seeds, [epoch]: { ...seeds[epoch], lastRound: nonce } } });
 }
 
+export function rememberShownResult(localStore, key, sessionId, { epoch, nonce }, result) {
+  const seeds = readSeenSeeds(localStore, key, sessionId);
+  if (!seeds[epoch]) return;
+  const results = { ...seeds[epoch].results, [nonce]: result };
+  storeJson(localStore, key, { sessionId, seeds: { ...seeds, [epoch]: { ...seeds[epoch], results } } });
+}
+
 export function storeJson(localStore, key, value) {
   localStore.setItem(key, JSON.stringify(value));
 }
