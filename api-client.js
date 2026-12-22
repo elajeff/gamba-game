@@ -43,9 +43,9 @@ export function createApiClient({ baseUrl, getToken, timeoutMs, fetchImpl = (...
       } catch (error) {
         if (attempt + 1 < maxAttempts) continue;
         if (error?.name === "AbortError") {
-          throw new Error("The game server took too long to respond. Check your connection and try again.");
+          throw new Error("The game server took too long to respond. Check your connection and try again.", { cause: error });
         }
-        throw new Error("Couldn't reach the game server. Check your connection and try again.");
+        throw new Error("Couldn't reach the game server. Check your connection and try again.", { cause: error });
       } finally {
         clearTimeout(timeoutId);
         externalSignal?.removeEventListener("abort", relayExternalAbort);

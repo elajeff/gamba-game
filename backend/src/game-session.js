@@ -168,7 +168,7 @@ export class GameSession {
       ...(startKey ? { startKey } : {}),
       serverTime: Date.now()
     });
-    let sockets = [];
+    let sockets;
     try { sockets = this.ctx.getWebSockets(); } catch { return; }
     for (const socket of sockets) {
       try { socket.send(message); } catch { /* A stale socket must not block durable settlement. */ }

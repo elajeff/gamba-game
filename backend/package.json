@@ -8,12 +8,16 @@
   "scripts": {
     "dev": "wrangler dev --port 8788",
     "deploy": "wrangler deploy",
+    "lint": "cd .. && eslint -c backend/eslint.config.js .",
     "test": "npm run test:backend && npm run test:frontend && npm run test:browser",
     "test:backend": "node --test \"test/*.test.js\"",
     "test:frontend": "node --test \"../tests/frontend/*.test.js\"",
     "test:browser": "node --test \"test-browser/*.test.js\""
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.1",
     "playwright": "1.65.0",
     "wrangler": "4.171.0"
   },
