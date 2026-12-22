@@ -410,8 +410,7 @@ async function initializeBackend() {
   await openSession(created, false);
 }
 
-async function refreshState() {
-  const snapshot = await api("/api/state");
+function applySnapshot(snapshot) {
   syncServerClock(snapshot.serverTime);
   updateCommitment(snapshot);
   applyState(snapshot.state, snapshot.profile);
@@ -419,6 +418,23 @@ async function refreshState() {
     recoverRound(snapshot.state.activeRound);
   }
   return snapshot.state;
+}
+
+async function refreshState() {
+  return applySnapshot(await api("/api/state"));
+}
+
+// Another tab may have played since this one was last shown.
+async function refreshOnReturn() {
+  const busy = () => game.activeRound || game.pendingStart || game.resetPending || game.loanPending;
+  if (!game.ready || busy() || dialogs.elements.loanModal.open || dialogs.elements.newGameModal.open) return;
+  const { balance, roundNumber } = game;
+  try {
+    const snapshot = await api("/api/state");
+    // A round, loan or reset started here meanwhile makes this reply old.
+    if (busy() || game.balance !== balance || game.roundNumber !== roundNumber) return;
+    applySnapshot(snapshot);
+  } catch { /* The next action reports a connection problem. */ }
 }
 
 // The dialog backdrop covers the page message, so failures from dialog buttons are repeated
@@ -654,6 +670,7 @@ document.addEventListener("visibilitychange", () => {
     stopStatusPolling();
   } else {
     connectRoundEvents();
+    void refreshOnReturn();
     if (game.activeRound) {
       // Reconcile immediately after backgrounding; WebSocket terminal events provide the
       // low-latency path, while status polling remains the resilience fallback.

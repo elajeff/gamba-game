@@ -26,7 +26,7 @@ async function openGame(t, options = {}) {
   });
   const server = {
     state: { ...initialState(), ...options.state }, round: null,
-    commitment: "a".repeat(64),    startKeys: [], cashoutKeys: [], resets: 0, sessionRequests: 0,
+    commitment: "a".repeat(64),    startKeys: [], cashoutKeys: [], resets: 0, sessionRequests: 0, stateGate: null,
     gate: options.holdStart ? Promise.withResolvers() : null,
     replayGate: options.holdReplay ? Promise.withResolvers() : null,
     cashoutGate: options.holdCashout ? Promise.withResolvers() : null,
@@ -68,7 +68,11 @@ async function openGame(t, options = {}) {
     } });
     if (url.pathname === "/api/session" && ++server.sessionRequests === 1 && options.failFirstSession) return reply({ error: "test_unavailable" }, 503);
     if (url.pathname === "/api/session") return reply({ ...server.snapshot(), token: "test-token", sessionId: "test-session" }, 201);
-    if (url.pathname === "/api/state") return reply(server.snapshot());
+    if (url.pathname === "/api/state") {
+      const snapshot = server.snapshot();
+      if (server.stateGate) await server.stateGate.promise;
+      return reply(snapshot);
+    }
     if (url.pathname === "/api/fairness") return reply({ totalSeeds: 1, totalRounds: 0, rounds: [],
       seeds: [{ epoch: 1, commitment: server.commitment, revealed_seed: null }] });
     if (url.pathname === "/api/client-seed") return reply({});
@@ -209,6 +213,33 @@ test("the retry message gives the delay used while push events are down", { time
   const { page } = await openGame(t, { dropEvents: true, failStatus: true });
   await pressHold(page);
   await page.waitForFunction(() => document.querySelector("#round-message").textContent.includes("Retrying status in about 0.5s."));
+});
+
+const returnToTab = page => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+test("returning to the tab shows a balance another tab changed", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t);
+  server.state.balance = 1087;
+  await returnToTab(page);
+  await page.waitForFunction(() => document.querySelector("#balance").textContent === "1,087");
+});
+
+test("a state reply that arrives after a round started here is ignored", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t);
+  server.stateGate = Promise.withResolvers();
+  const asked = page.waitForRequest("**/api/state");
+  await returnToTab(page);
+  await asked;
+  await pressHold(page);
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "RUNNING");
+  const late = page.waitForResponse("**/api/state");
+  server.stateGate.resolve();
+  await (await late).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+
+  assert.equal(await page.locator("#balance").textContent(), "800");
+  await page.keyboard.up("Space");
+  await expectSettled(page);
 });
 
 test("releasing while an uncertain start is being replayed still settles the round", { timeout: 15000 }, async t => {
