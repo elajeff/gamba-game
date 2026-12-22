@@ -128,7 +128,9 @@ const renderer = createGameRenderer({
   getGame: () => game,
   formatGold,
   formatSignedGold,
-  hasUsedAllLoans
+  hasUsedAllLoans,
+  isUsableLoan,
+  overdueTotal
 });
 const { setMessage, setRoundStatus, renderHistory, renderProfile, updateLoanOptions, updateUI } = renderer;
 
@@ -205,6 +207,19 @@ function applyProfile(profile) {
 
 function hasUsedAllLoans(flags = game.loansTaken) {
   return Object.keys(LOANS).every((principal) => Boolean(flags?.[principal]));
+}
+
+function overdueTotal() {
+  return game.activeLoans.filter((loan) => loan.roundsLeft <= 0).reduce((sum, loan) => sum + loan.repayment, 0);
+}
+
+// The server collects overdue repayments out of a new loan and ends the game if it falls short.
+function isUsableLoan(principal) {
+  return !game.loansTaken[principal] && Number(principal) >= overdueTotal();
+}
+
+function hasUsableLoan() {
+  return Object.keys(LOANS).some(isUsableLoan);
 }
 
 function renderFairness() {
@@ -415,12 +430,12 @@ function setDialogError(message) {
 
 function showBankruptcyPrompt() {
   if (game.balance > 0 || !game.waitingForLoan || game.gameOver) return;
-  const overdue = game.activeLoans.filter((loan) => loan.roundsLeft <= 0);
-  const due = overdue.reduce((sum, loan) => sum + loan.repayment, 0);
+  const due = overdueTotal();
   updateUI();
   dialogs.showBankruptcy({
     allLoansUsed: hasUsedAllLoans(),
-    overdueText: overdue.length ? formatGold(due) : null,
+    canBorrow: hasUsableLoan(),
+    overdueText: due ? formatGold(due) : null,
     hasActiveLoans: game.activeLoans.length > 0
   });
 }
@@ -439,6 +454,7 @@ async function acceptDefeat() {
   if (!game.ready || game.endPending || game.activeRound) return;
   game.endPending = true;
   elements.acceptDefeatButton.disabled = true;
+  const couldBorrow = hasUsableLoan();
   try {
     const response = await api("/api/game/end", { method: "POST", body: {}, idempotencyKey: newIdempotencyKey() });
     const allLoansUsed = hasUsedAllLoans(response.state.loansTaken);
@@ -452,7 +468,8 @@ async function acceptDefeat() {
     } else {
       dialogs.closeAll();
       applyState(response.state, response.profile);
-      showGameOver("BALANCE DEPLETED", "Your balance reached 0 gold and you chose not to borrow again.", "No gold left");
+      if (couldBorrow) showGameOver("BALANCE DEPLETED", "Your balance reached 0 gold and you chose not to borrow again.", "No gold left");
+      else showGameOver("LOAN DEFAULT", "No remaining loan could cover the overdue repayments.", "Loan not repaid");
     }
   } catch (error) {
     setDialogError(error.message || "Couldn't end this game on the server.");
@@ -464,7 +481,7 @@ async function acceptDefeat() {
 
 function openLoanModal() {
   if (game.balance > 0 || !game.waitingForLoan || game.gameOver || game.activeRound) return;
-  if (hasUsedAllLoans()) return;
+  if (!hasUsableLoan()) return;
   updateLoanOptions();
   dialogs.showLoan();
 }
