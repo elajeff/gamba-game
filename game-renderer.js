@@ -1,5 +1,32 @@
 // DOM rendering helpers. The game controller supplies current state; this module never
 // makes API requests or changes server-authoritative state.
+
+// Run once, before anything looks up the loan rows or buttons.
+export function createLoanElements(loans, formatGold) {
+  const rows = document.getElementById("loan-availability");
+  const options = document.getElementById("loan-options");
+  const rowTemplate = document.getElementById("loan-row-template").content.firstElementChild;
+  const optionTemplate = document.getElementById("loan-option-template").content.firstElementChild;
+  const loanStatusElements = {};
+  const loanOptionButtons = Object.entries(loans).map(([principal, loan]) => {
+    const row = rowTemplate.cloneNode(true);
+    row.querySelector("strong").textContent = `${formatGold(principal)} gold`;
+    loanStatusElements[principal] = { status: row.querySelector(".loan-availability-state"), details: row.querySelector("small") };
+    rows.append(row);
+
+    const button = optionTemplate.cloneNode(true);
+    const [amount, repayment] = button.querySelectorAll("strong");
+    const [fee, rounds] = button.querySelectorAll(".loan-option-details span");
+    button.dataset.loan = principal;
+    amount.prepend(`${formatGold(principal)} `);
+    repayment.textContent = `${formatGold(loan.repayment)} gold`;
+    fee.textContent = `${Math.round((loan.repayment / principal - 1) * 100)}% fee`;
+    rounds.textContent = `${loan.rounds} rounds`;
+    options.append(button);
+    return button;
+  });
+  return { loanOptionButtons, loanStatusElements };
+}
 export function createGameRenderer({
   elements,
   loanOptionButtons,

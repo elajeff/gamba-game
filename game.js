@@ -1,6 +1,7 @@
 import * as dialogs from "./dialogs.js";
 import { createApiClient } from "./api-client.js";
-import { createGameRenderer } from "./game-renderer.js";
+import { createGameRenderer, createLoanElements } from "./game-renderer.js";
+import { LOANS } from "./loans.js";
 import { initGalaxyCanvas } from "./galaxy-background.js";
 import { verifyFairnessHistory } from "./fairness-client.js";
 import { MAX_MULTIPLIER_CENTS, createRoundFlow } from "./round-flow.js";
@@ -17,11 +18,6 @@ const LAST_REVEAL_KEY = "gamba.last-reveal.v1";
 const SEEN_SEEDS_KEY = "gamba.seen-seeds.v1";
 const STARTING_GOLD = 888;
 const API_REQUEST_TIMEOUT_MS = 12_000;
-const LOANS = {
-  444: { repayment: 533, rounds: 8, tier: "STARTER" },
-  888: { repayment: 1110, rounds: 6, tier: "STANDARD" },
-  1500: { repayment: 2025, rounds: 4, tier: "HIGHER RISK" }
-};
 
 const elements = {
   balance: document.getElementById("balance"),
@@ -64,12 +60,8 @@ const elements = {
   verifyFairnessButton: document.getElementById("verify-fairness-button"),
   verifyFairnessStatus: document.getElementById("verify-fairness-status")
 };
-const loanOptionButtons = [...document.querySelectorAll(".loan-option")];
+const { loanOptionButtons, loanStatusElements } = createLoanElements(LOANS, formatGold);
 const quickBetButtons = [...document.querySelectorAll(".quick-bets button")];
-const loanStatusElements = Object.fromEntries(Object.keys(LOANS).map((key) => [key, {
-  status: document.getElementById(`loan-${key}-state`),
-  details: document.querySelector(`[data-loan-status="${key}"] .loan-availability-main small`)
-}]));
 
 const game = {
   ready: false,
