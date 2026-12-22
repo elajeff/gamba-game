@@ -26,7 +26,7 @@ async function openGame(t, options = {}) {
   });
   const server = {
     state: { ...initialState(), ...options.state }, round: null,
-    commitment: "a".repeat(64),    startKeys: [], cashoutKeys: [], resets: 0,
+    commitment: "a".repeat(64),    startKeys: [], cashoutKeys: [], resets: 0, sessionRequests: 0,
     gate: options.holdStart ? Promise.withResolvers() : null,
     replayGate: options.holdReplay ? Promise.withResolvers() : null,
     cashoutGate: options.holdCashout ? Promise.withResolvers() : null,
@@ -66,6 +66,7 @@ async function openGame(t, options = {}) {
       "access-control-allow-origin": origin, "access-control-allow-methods": "GET, POST",
       "access-control-allow-headers": "content-type, authorization, idempotency-key"
     } });
+    if (url.pathname === "/api/session" && ++server.sessionRequests === 1 && options.failFirstSession) return reply({ error: "test_unavailable" }, 503);
     if (url.pathname === "/api/session") return reply({ ...server.snapshot(), token: "test-token", sessionId: "test-session" }, 201);
     if (url.pathname === "/api/state") return reply(server.snapshot());
     if (url.pathname === "/api/fairness") return reply({ totalSeeds: 1, totalRounds: 0, rounds: [],
@@ -194,6 +195,13 @@ test("loans too small to cover the overdue repayments can't be picked", { timeou
   const stuck = (await openGame(t, overdue(1500, 2025))).page;
   assert.equal(await stuck.locator("#bank-loan-button").isHidden(), true);
   assert.match(await stuck.locator("#bankrupt-copy").textContent(), /No remaining loan covers the 2,025 gold/);
+});
+
+test("a page that opens while the server is down connects once it answers", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t, { failFirstSession: true });
+  assert.equal(server.sessionRequests, 2);
+  assert.equal(await page.locator("#round-status").textContent(), "READY");
+  assert.equal(await page.locator("#hold-button").isEnabled(), true);
 });
 
 test("releasing while an uncertain start is being replayed still settles the round", { timeout: 15000 }, async t => {

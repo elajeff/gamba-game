@@ -690,8 +690,10 @@ elements.copyCommitmentButton.addEventListener("click", async () => {
 });
 elements.verifyFairnessButton.addEventListener("click", () => void verifyRevealedFairness());
 
-async function boot() {
-  game.lastReveal = loadSavedLastReveal();
+async function boot(attempt = 0) {
+  game.initializing = true;
+  if (attempt) setRoundStatus("READY");
+  else game.lastReveal = loadSavedLastReveal();
   renderFairness();
   updateUI();
   try {
@@ -704,9 +706,12 @@ async function boot() {
     elements.holdButton.disabled = true;
     elements.betInput.disabled = true;
     setRoundStatus("OFFLINE");
-    setMessage(`Couldn't connect to the game server: ${error.message}`, "danger");
+    // Without a configured backend URL there is nothing to retry.
+    const retrySeconds = API_BASE ? Math.min(30, 2 ** (attempt + 1)) : null;
+    setMessage(`Couldn't connect to the game server: ${error.message}${retrySeconds ? ` Retrying in ${retrySeconds}s.` : ""}`, "danger");
     elements.fairnessMessage.textContent = "Backend connection failed. The game is paused rather than falling back to local randomness.";
     updateUI();
+    if (retrySeconds) setTimeout(() => void boot(attempt + 1), retrySeconds * 1000);
   }
 }
 
