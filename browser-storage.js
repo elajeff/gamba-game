@@ -18,6 +18,22 @@ export function readLastReveal(localStore, key) {
   }
 }
 
+export function readSeenSeeds(localStore, key, sessionId) {
+  try {
+    const parsed = JSON.parse(localStore.getItem(key));
+    return parsed?.sessionId === sessionId && parsed.seeds ? parsed.seeds : {};
+  } catch {
+    return {};
+  }
+}
+
+// The first values seen for an epoch are kept, so a later reply can't replace them.
+export function rememberSeenSeed(localStore, key, sessionId, epoch, seen) {
+  const seeds = readSeenSeeds(localStore, key, sessionId);
+  if (seeds[epoch]) return;
+  storeJson(localStore, key, { sessionId, seeds: { ...seeds, [epoch]: seen } });
+}
+
 export function storeJson(localStore, key, value) {
   localStore.setItem(key, JSON.stringify(value));
 }

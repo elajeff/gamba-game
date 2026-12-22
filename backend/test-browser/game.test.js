@@ -26,7 +26,7 @@ async function openGame(t, options = {}) {
   });
   const server = {
     state: { ...initialState(), ...options.state }, round: null,
-    startKeys: [], cashoutKeys: [],
+    commitment: "a".repeat(64), startKeys: [], cashoutKeys: [],
     gate: options.holdStart ? Promise.withResolvers() : null,
     replayGate: options.holdReplay ? Promise.withResolvers() : null,
     cashoutGate: options.holdCashout ? Promise.withResolvers() : null,
@@ -36,7 +36,7 @@ async function openGame(t, options = {}) {
     started: Promise.withResolvers()
   };
   server.snapshot = () => ({ state: { ...server.state, activeRound: server.round },
-    serverTime: Date.now(), commitment: "test-commitment", epoch: 1 });
+    serverTime: Date.now(), commitment: server.commitment, epoch: 1 });
   server.settle = () => {
     const round = server.round;
     const roundNumber = server.state.roundNumber + 1;
@@ -68,6 +68,8 @@ async function openGame(t, options = {}) {
     } });
     if (url.pathname === "/api/session") return reply({ ...server.snapshot(), token: "test-token", sessionId: "test-session" }, 201);
     if (url.pathname === "/api/state") return reply(server.snapshot());
+    if (url.pathname === "/api/fairness") return reply({ totalSeeds: 1, totalRounds: 0, rounds: [],
+      seeds: [{ epoch: 1, commitment: server.commitment, revealed_seed: null }] });
     if (url.pathname === "/api/round/start") {
       server.startKeys.push(request.headers()["idempotency-key"]);
       if (!server.round) {
@@ -201,4 +203,14 @@ test("a confirmed x1.13 matches the board and history after cash-out and reload"
   assert.equal(await page.locator("#multiplier").textContent(), "x1.13");
   assert.equal(await page.locator("#multiplier-caption").textContent(), "Last cash-out at x1.13.");
   assert.equal(await page.locator(".history-multiplier").textContent(), "x1.13");
+});
+
+test("a commitment changed after play fails verification, even after a reload", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t);
+  server.commitment = "b".repeat(64);
+  await page.reload();
+  await page.waitForFunction(() => !document.querySelector("#verify-fairness-button").disabled);
+  await page.locator(".fairness-panel-summary").click();
+  await page.locator("#verify-fairness-button").click();
+  await page.waitForFunction(() => document.querySelector("#verify-fairness-status").textContent.includes("commitment differs"));
 });
