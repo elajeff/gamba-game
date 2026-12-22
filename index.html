@@ -161,29 +161,16 @@
                 <span id="loan-description">No active loans</span>
                 <strong id="loan-rounds">—</strong>
               </div>
-              <div class="loan-availability" aria-label="Loan availability this game">
-                <div class="loan-availability-row" data-loan-status="444">
+              <div class="loan-availability" id="loan-availability" aria-label="Loan availability this game"></div>
+              <template id="loan-row-template">
+                <div class="loan-availability-row">
                   <span class="loan-availability-main">
-                    <strong>444 gold</strong>
-                    <small>Repay 533 · 8-round deadline</small>
+                    <strong></strong>
+                    <small></small>
                   </span>
-                  <span class="loan-availability-state" id="loan-444-state">AVAILABLE</span>
+                  <span class="loan-availability-state"></span>
                 </div>
-                <div class="loan-availability-row" data-loan-status="888">
-                  <span class="loan-availability-main">
-                    <strong>888 gold</strong>
-                    <small>Repay 1,110 · 6-round deadline</small>
-                  </span>
-                  <span class="loan-availability-state" id="loan-888-state">AVAILABLE</span>
-                </div>
-                <div class="loan-availability-row" data-loan-status="1500">
-                  <span class="loan-availability-main">
-                    <strong>1,500 gold</strong>
-                    <small>Repay 2,025 · 4-round deadline</small>
-                  </span>
-                  <span class="loan-availability-state" id="loan-1500-state">AVAILABLE</span>
-                </div>
-              </div>
+              </template>
               <p class="field-note">Loans unlock at 0 gold. Each can be used once per game.</p>
             </section>
             <section class="history-panel panel" aria-labelledby="history-heading">
@@ -257,59 +244,25 @@
         <p class="modal-copy">
           Each loan can be taken once per game. Repayments are collected after a round when your balance covers them.
         </p>
-        <div class="loan-options">
-          <button class="loan-option" type="button" data-loan="444">
+        <div class="loan-options" id="loan-options"></div>
+        <template id="loan-option-template">
+          <button class="loan-option" type="button">
             <span class="loan-option-top">
               <strong>
-                444
                 <small>GOLD</small>
               </strong>
-              <span class="loan-tier">STARTER</span>
+              <span class="loan-tier"></span>
             </span>
             <span class="loan-option-repay">
               Repay
-              <strong>533 gold</strong>
+              <strong></strong>
             </span>
             <span class="loan-option-details">
-              <span>20% fee</span>
-              <span>8 rounds</span>
+              <span></span>
+              <span></span>
             </span>
           </button>
-          <button class="loan-option" type="button" data-loan="888">
-            <span class="loan-option-top">
-              <strong>
-                888
-                <small>GOLD</small>
-              </strong>
-              <span class="loan-tier">STANDARD</span>
-            </span>
-            <span class="loan-option-repay">
-              Repay
-              <strong>1,110 gold</strong>
-            </span>
-            <span class="loan-option-details">
-              <span>25% fee</span>
-              <span>6 rounds</span>
-            </span>
-          </button>
-          <button class="loan-option" type="button" data-loan="1500">
-            <span class="loan-option-top">
-              <strong>
-                1,500
-                <small>GOLD</small>
-              </strong>
-              <span class="loan-tier">HIGHER RISK</span>
-            </span>
-            <span class="loan-option-repay">
-              Repay
-              <strong>2,025 gold</strong>
-            </span>
-            <span class="loan-option-details">
-              <span>35% fee</span>
-              <span>4 rounds</span>
-            </span>
-          </button>
-        </div>
+        </template>
         <p class="loan-warning" id="loan-warning">Larger loans have higher fees and shorter deadlines.</p>
       </section>
     </dialog>
