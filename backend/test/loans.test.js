@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { initializeGameSessionSchema } from "../src/database-schema.js";
 import { GameSession } from "../src/game-session.js";
 
 function state(overrides = {}) {
@@ -150,7 +152,8 @@ test("repays multiple affordable debts in deadline order", () => {
   ]);
   assert.equal(gameState.balance, 357);
   assert.equal(gameState.activeLoans.length, 0);
-  assert.equal(settlement.historyItem.net, 356);
+  // Payout 2000 - stake 1 - fees 89 and 222.
+  assert.equal(settlement.historyItem.net, 1688);
 });
 
 test("valid 444-gold loan updates the wallet and establishes the deadline", async () => {
@@ -201,6 +204,23 @@ test("taking a different loan extends existing deadlines by half the nearest rem
     { principal: 888, repayment: 1110, roundsLeft: 10 }
   ]);
   assert.equal(result.data.loan.roundsLeft, 10);
+});
+
+test("the fee of a loan repaid while borrowing counts in the net result", async () => {
+  const db = new DatabaseSync(":memory:");
+  const sql = { exec(query, ...params) { const rows = db.prepare(query).all(...params); return { toArray: () => rows }; } };
+  initializeGameSessionSchema(sql);
+  sql.exec("INSERT INTO session_stats(id,updated_at) VALUES(1,0)");
+  const harness = makeLoanHarness(state({
+    activeLoans: [{ principal: 444, repayment: 533, roundsLeft: 0 }],
+    loansTaken: { "444": true, "888": false, "1500": false }
+  }));
+  harness.session.sql = sql;
+
+  const result = await takeLoan(harness, 1500);
+
+  assert.deepEqual(result.data.immediateRepayments, [{ principal: 444, repayment: 533 }]);
+  assert.equal(result.data.profile.stats.netResult, -89);
 });
 
 test("active rounds and game-over state block loan issuance", async () => {
