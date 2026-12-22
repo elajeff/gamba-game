@@ -74,6 +74,12 @@ export async function verifyFairnessHistory(api, onProgress = () => {}, seenSeed
       failures.push(`Round ${round.id}: client seed differs from the one set before play`);
       continue;
     }
+    const shown = seen?.results?.[round.nonce];
+    const same = round.status === "busted" ? shown?.crashPoint === round.crash_point : shown?.payout === round.payout;
+    if (shown && !same) {
+      failures.push(`Round ${round.id}: result differs from the one shown when it was played`);
+      continue;
+    }
     if (seed.revealed_seed == null) {
       pendingRounds += 1;
       continue;

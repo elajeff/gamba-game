@@ -1,3 +1,6 @@
+// Rounds cash out by themselves here, so a higher crash point is never reached.
+const MAX_MULTIPLIER = 10;
+
 export function isHex32Bytes(value) {
   return typeof value === "string" && /^[0-9a-f]{64}$/i.test(value);
 }
@@ -46,6 +49,10 @@ export function indexFairnessRecords(seeds, rounds, houseEdgePercent = 1) {
     if (seed.revealed_seed != null && (round.status === "running" || round.crash_point == null)) {
       failures.push(`Round ${id}: revealed batch has an unsettled round`);
       continue;
+    }
+    const highestPayout = round.stake * Math.min(round.crash_point, MAX_MULTIPLIER);
+    if (round.status === "busted" ? round.crash_point > MAX_MULTIPLIER || round.payout > 0 : round.payout > highestPayout) {
+      failures.push(`Round ${id}: result doesn't match its crash point`);
     }
     roundRecords.push({ round, seed, edge });
   }

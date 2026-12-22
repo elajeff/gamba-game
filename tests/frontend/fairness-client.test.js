@@ -60,6 +60,24 @@ test("browser fairness verifier reports rounds left out of the history", async (
   assert.deepEqual((await verify([1, 2])).failures, ["Seed epoch 1: round 3 was played here but is missing"]);
 });
 
+test("browser fairness verifier compares each result with its crash point and with what was shown", async () => {
+  // The seed isn't revealed yet, so the crash points themselves aren't checked.
+  const verify = async (round, shown) => (await verifyFairnessHistory(async () => ({
+    totalRounds: 1, totalSeeds: 1, houseEdgePercent: vector.edgePercent,
+    seeds: [{ epoch: 1, commitment: vector.commitment, revealed_seed: null }],
+    rounds: [{ id: "round", epoch: 1, nonce: 1, client_seed: vector.clientSeed, stake: 100, ...round }]
+  }), undefined, { 1: { commitment: vector.commitment, clientSeed: vector.clientSeed, results: { 1: shown } } })).failures.join();
+  const bust = crash_point => ({ status: "busted", crash_point, payout: 0 });
+  const cashout = (crash_point, payout) => ({ status: "cashed_out", crash_point, payout });
+
+  assert.equal(await verify(bust(10), { crashPoint: 10 }), "");
+  assert.equal(await verify(cashout(13.93, 1000), { payout: 1000 }), "");
+  assert.match(await verify(bust(13.93)), /doesn't match its crash point/);
+  assert.match(await verify(cashout(2, 250)), /doesn't match its crash point/);
+  assert.match(await verify(bust(5), { crashPoint: 1.2 }), /differs from the one shown/);
+  assert.match(await verify(bust(5), { payout: 150 }), /differs from the one shown/);
+});
+
 test("browser fairness verifier reports a mismatching crash point", async () => {
   for (const crashPoint of [1.4, "invalid", "NaN", "Infinity"]) {
     const report = await verifyFairnessHistory(async () => apiResponse(crashPoint));
