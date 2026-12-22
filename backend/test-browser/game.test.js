@@ -26,7 +26,7 @@ async function openGame(t, options = {}) {
   });
   const server = {
     state: { ...initialState(), ...options.state }, round: null,
-    commitment: "a".repeat(64),    startKeys: [], cashoutKeys: [], resets: 0, sessionRequests: 0, stateGate: null,
+    commitment: "a".repeat(64),    startKeys: [], cashoutKeys: [], clientSeeds: [], resets: 0, sessionRequests: 0, stateGate: null,
     gate: options.holdStart ? Promise.withResolvers() : null,
     replayGate: options.holdReplay ? Promise.withResolvers() : null,
     cashoutGate: options.holdCashout ? Promise.withResolvers() : null,
@@ -75,7 +75,12 @@ async function openGame(t, options = {}) {
     }
     if (url.pathname === "/api/fairness") return reply({ totalSeeds: 1, totalRounds: 0, rounds: [],
       seeds: [{ epoch: 1, commitment: server.commitment, revealed_seed: null }] });
-    if (url.pathname === "/api/client-seed") return reply({});
+    if (url.pathname === "/api/client-seed") {
+      server.clientSeeds.push(request.postDataJSON().clientSeed);
+      if (options.failFirstClientSeed && server.clientSeeds.length === 1) return reply({ error: "test_unavailable" }, 503);
+      server.state.clientSeed = server.clientSeeds.at(-1);
+      return reply({});
+    }
     if (url.pathname === "/api/game/reset") {
       server.resets += 1;
       server.state = { ...initialState(), clientSeed: null };
@@ -224,6 +229,19 @@ test("a round played here but left out of the history fails verification", { tim
   await page.locator(".fairness-panel-summary").click();
   await page.locator("#verify-fairness-button").click();
   await page.waitForFunction(() => document.querySelector("#verify-fairness-status").textContent.includes("round 1 was played here but is missing"));
+});
+
+test("a client seed the server supplies for a new game is replaced", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t, { state: { clientSeed: "picked-by-the-server" } });
+  assert.equal(server.clientSeeds.length, 1);
+  assert.notEqual(server.clientSeeds[0], "picked-by-the-server");
+  assert.equal(await page.locator("#fairness-client-seed").textContent(), server.clientSeeds[0]);
+});
+
+test("a client seed is sent again unchanged when the first reply is lost", { timeout: 15000 }, async t => {
+  const { server } = await openGame(t, { state: { clientSeed: null }, failFirstClientSeed: true });
+  assert.equal(server.clientSeeds.length, 2);
+  assert.equal(server.clientSeeds[1], server.clientSeeds[0]);
 });
 
 const returnToTab = page => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));

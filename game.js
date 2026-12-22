@@ -274,18 +274,20 @@ function applyState(state, profile = null, { updateModals = true } = {}) {
 }
 
 async function registerClientSeed() {
-  if (!game.clientSeed) {
-    const seed = newClientSeed();
-    // Commitment has already been received from /api/session or /api/state.
-    await api("/api/client-seed", { method: "POST", body: { clientSeed: seed }, idempotencyKey: newIdempotencyKey() });
-    game.clientSeed = seed;
-    renderFairness();
-  }
-  // Every round start waits for this, so the seeds are saved before a round can use them.
+  const saved = loadSeenSeeds()[game.epoch];
+  // Before the first round, replace a seed this browser didn't make: the server could have picked it.
+  // Later than that a new seed wouldn't match the earlier rounds, so the batch is left as not compared.
+  if (game.clientSeed && (saved || game.roundNumber)) return;
+  const seed = saved?.clientSeed || newClientSeed();
+  // Saved before sending, so a retry or another tab sends the same seed.
+  // The commitment has already been received from /api/session or /api/state.
   try {
     rememberSeenSeed(localStorage, SEEN_SEEDS_KEY, game.sessionId, game.epoch,
-      { commitment: game.commitment, clientSeed: game.clientSeed });
+      { commitment: game.commitment, clientSeed: seed });
   } catch { /* Without storage the batch is reported as not compared. */ }
+  await api("/api/client-seed", { method: "POST", body: { clientSeed: seed }, idempotencyKey: newIdempotencyKey() });
+  game.clientSeed = seed;
+  renderFairness();
 }
 
 function saveLastRound(round) {
