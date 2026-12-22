@@ -93,6 +93,7 @@ const game = {
   loanPending: false,
   resetPending: false,
   endPending: false,
+  holdPressed: false,
   holdSource: null,
   activePointerId: null,
   keyboardCode: null,
@@ -281,6 +282,7 @@ function applyState(state, profile = null, { updateModals = true } = {}) {
 }
 
 function setHoldPressed(pressed) {
+  game.holdPressed = pressed;
   elements.holdButton.classList.toggle("is-holding", pressed);
   elements.holdButton.setAttribute("aria-pressed", String(pressed));
 }
@@ -853,7 +855,7 @@ async function cashOut() {
 // A failed cash-out leaves the round running with the hold released. A new press takes
 // the hold over so its release can retry. Touch gives every press a new pointerId.
 function retakeReleasedHold(source, identifier) {
-  if (elements.holdButton.classList.contains("is-holding")) return;
+  if (game.holdPressed) return;
   takeHold(source, identifier);
 }
 
