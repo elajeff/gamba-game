@@ -655,6 +655,8 @@ window.addEventListener("keyup", (event) => {
   if (event.code === "Space" || event.code === "Enter") releaseHold("keyboard", event.code);
 });
 window.addEventListener("blur", releaseAnyHold);
+// Side-by-side windows stay visible, so switching between them only fires focus.
+window.addEventListener("focus", () => void refreshOnReturn());
 window.addEventListener("pagehide", releaseAnyHold);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
