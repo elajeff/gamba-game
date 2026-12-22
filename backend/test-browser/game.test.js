@@ -224,6 +224,13 @@ test("returning to the tab shows a balance another tab changed", { timeout: 1500
   await page.waitForFunction(() => document.querySelector("#balance").textContent === "1,087");
 });
 
+test("focusing a window that stayed visible shows a balance another window changed", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t);
+  server.state.balance = 1087;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForFunction(() => document.querySelector("#balance").textContent === "1,087");
+});
+
 test("a state reply that arrives after a round started here is ignored", { timeout: 15000 }, async t => {
   const { page, server } = await openGame(t);
   server.stateGate = Promise.withResolvers();
