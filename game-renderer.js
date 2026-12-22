@@ -10,7 +10,9 @@ export function createGameRenderer({
   getGame,
   formatGold,
   formatSignedGold,
-  hasUsedAllLoans
+  hasUsedAllLoans,
+  isUsableLoan,
+  overdueTotal
 }) {
   function setMessage(message, type = "") {
     elements.roundMessage.className = "round-message";
@@ -122,8 +124,9 @@ export function createGameRenderer({
       const activeLoan = game.activeLoans.some((item) => item.principal === principal);
       const repaid = Boolean(game.loansRepaid[principal]);
       const tier = button.querySelector(".loan-tier");
-      button.disabled = !canBorrow || taken || game.loanPending;
-      tier.textContent = activeLoan ? "ACTIVE LOAN" : repaid ? "REPAID" : taken ? "USED THIS GAME" : loan.tier;
+      button.disabled = !canBorrow || !isUsableLoan(principal) || game.loanPending;
+      tier.textContent = activeLoan ? "ACTIVE LOAN" : repaid ? "REPAID" : taken ? "USED THIS GAME"
+        : isUsableLoan(principal) ? loan.tier : "TOO SMALL";
     });
 
     Object.keys(loans).forEach((key) => {
@@ -133,7 +136,8 @@ export function createGameRenderer({
       const activeLoan = game.activeLoans.find((item) => item.principal === principal);
       const taken = Boolean(game.loansTaken[principal]);
       const repaid = Boolean(game.loansRepaid[principal]);
-      status.textContent = activeLoan ? "ACTIVE" : repaid ? "REPAID" : taken ? "USED" : "AVAILABLE";
+      status.textContent = activeLoan ? "ACTIVE" : repaid ? "REPAID" : taken ? "USED"
+        : isUsableLoan(principal) ? "AVAILABLE" : "TOO SMALL";
       status.classList.toggle("is-active", Boolean(activeLoan));
       status.classList.toggle("is-used", taken && !activeLoan && !repaid);
       status.classList.toggle("is-repaid", repaid);
@@ -143,10 +147,12 @@ export function createGameRenderer({
     });
 
     const allTaken = hasUsedAllLoans();
+    const due = overdueTotal();
     if (allTaken) elements.loanWarning.textContent = "All three loans have been used in this game.";
+    else if (due) elements.loanWarning.textContent = `${formatGold(due)} gold is overdue and comes out of your next loan straight away.`;
     else if (game.activeLoans.length) elements.loanWarning.textContent = "Another loan adds half the nearest deadline, rounded up, to your existing deadlines and the new one.";
     else elements.loanWarning.textContent = "Larger loans have higher fees and shorter deadlines.";
-    elements.bankLoanButton.disabled = !canBorrow || allTaken || game.loanPending;
+    elements.bankLoanButton.disabled = !canBorrow || !Object.keys(loans).some(isUsableLoan) || game.loanPending;
   }
 
   function updateMultiplierDisplay() {

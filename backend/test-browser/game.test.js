@@ -181,6 +181,21 @@ test("a new game can be started with gold left, after confirming", { timeout: 15
   assert.equal(await page.locator("#open-new-game-button").isDisabled(), true);
 });
 
+test("loans too small to cover the overdue repayments can't be picked", { timeout: 15000 }, async t => {
+  const overdue = (principal, repayment) => ({ state: { balance: 0, waitingForLoan: true,
+    loansTaken: { [principal]: true }, activeLoans: [{ principal, repayment, roundsLeft: 0 }] } });
+
+  const { page } = await openGame(t, overdue(888, 1110));
+  await page.locator("#bank-loan-button").click();
+  assert.equal(await page.locator('[data-loan="444"]').isDisabled(), true);
+  assert.equal(await page.locator('[data-loan="1500"]').isEnabled(), true);
+  assert.match(await page.locator("#loan-warning").textContent(), /^1,110 gold is overdue/);
+
+  const stuck = (await openGame(t, overdue(1500, 2025))).page;
+  assert.equal(await stuck.locator("#bank-loan-button").isHidden(), true);
+  assert.match(await stuck.locator("#bankrupt-copy").textContent(), /No remaining loan covers the 2,025 gold/);
+});
+
 test("releasing while an uncertain start is being replayed still settles the round", { timeout: 15000 }, async t => {
   const { page, server } = await openGame(t, { failFirstStart: true, holdReplay: true });
   await pressHold(page);

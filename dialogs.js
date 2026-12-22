@@ -50,10 +50,12 @@ export function resetBankruptcy() {
   elements.bankruptActions.classList.remove("single-action");
 }
 
-export function showBankruptcy({ allLoansUsed, overdueText, hasActiveLoans }) {
+export function showBankruptcy({ allLoansUsed, canBorrow, overdueText, hasActiveLoans }) {
   resetBankruptcy();
-  if (allLoansUsed) {
-    elements.bankruptCopy.textContent = "You've used all three loans. Accept defeat to finish this game.";
+  if (!canBorrow) {
+    elements.bankruptCopy.textContent = allLoansUsed
+      ? "You've used all three loans. Accept defeat to finish this game."
+      : `No remaining loan covers the ${overdueText} gold in overdue repayments. Accept defeat to finish this game.`;
     elements.bankLoanButton.hidden = true;
     elements.bankruptActions.classList.add("single-action");
   } else if (overdueText) {
