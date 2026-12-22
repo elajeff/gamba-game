@@ -14,15 +14,23 @@ export const elements = {
   gameoverCopy: document.getElementById("gameover-copy"),
   gameoverError: document.getElementById("gameover-error"),
   finalBalance: document.getElementById("final-balance"),
-  newGameButton: document.getElementById("new-game-button")
+  newGameButton: document.getElementById("new-game-button"),
+  newGameModal: document.getElementById("newgame-modal"),
+  newGameError: document.getElementById("newgame-error"),
+  newGameCancelButton: document.getElementById("newgame-cancel-button"),
+  newGameConfirmButton: document.getElementById("newgame-confirm-button")
 };
+
+function gameDialogs() {
+  return [elements.bankruptModal, elements.loanModal, elements.gameoverModal, elements.newGameModal];
+}
 
 function closeDialog(dialog) {
   if (dialog.open) dialog.close();
 }
 
 function showDialog(dialog) {
-  for (const other of [elements.bankruptModal, elements.loanModal, elements.gameoverModal]) {
+  for (const other of gameDialogs()) {
     if (other !== dialog) closeDialog(other);
   }
   if (!dialog.open) dialog.showModal();
@@ -96,13 +104,24 @@ export function closeLoan(waitingForLoan) {
   }
 }
 
+export function showNewGameConfirm() {
+  elements.newGameError.textContent = "";
+  showDialog(elements.newGameModal);
+  elements.newGameCancelButton.focus();
+}
+
+export function closeNewGameConfirm() {
+  closeDialog(elements.newGameModal);
+}
+
 export function closeAll() {
-  for (const dialog of [elements.bankruptModal, elements.loanModal, elements.gameoverModal]) closeDialog(dialog);
+  for (const dialog of gameDialogs()) closeDialog(dialog);
 }
 
 export function showError(message) {
   elements.bankruptError.textContent = message;
   elements.gameoverError.textContent = message;
+  elements.newGameError.textContent = message;
 }
 
 document.addEventListener("keydown", event => {

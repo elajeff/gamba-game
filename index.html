@@ -25,12 +25,15 @@
             <span>/ crash game</span>
           </span>
         </a>
-        <div class="wallet" aria-label="Gold balance" aria-live="polite">
-          <span class="coin-icon" aria-hidden="true">G</span>
-          <span class="wallet-balance">
-            <strong id="balance">888</strong>
-            <small>GOLD</small>
-          </span>
+        <div class="topbar-actions">
+          <button class="button-secondary" id="open-new-game-button" type="button" disabled>New game</button>
+          <div class="wallet" aria-label="Gold balance" aria-live="polite">
+            <span class="coin-icon" aria-hidden="true">G</span>
+            <span class="wallet-balance">
+              <strong id="balance">888</strong>
+              <small>GOLD</small>
+            </span>
+          </div>
         </div>
       </header>
       <main id="main-content">
@@ -308,6 +311,18 @@
           </button>
         </div>
         <p class="loan-warning" id="loan-warning">Larger loans have higher fees and shorter deadlines.</p>
+      </section>
+    </dialog>
+    <dialog class="game-dialog" id="newgame-modal" aria-labelledby="newgame-title">
+      <section class="modal-card">
+        <p class="modal-kicker">NEW GAME</p>
+        <h2 id="newgame-title">Start over?</h2>
+        <p class="modal-copy">Your gold goes back to 888 and any loans are cleared. Statistics and personal bests stay. The server seed for this game is revealed, so you can verify its rounds.</p>
+        <p class="field-note error" id="newgame-error" role="alert"></p>
+        <div class="modal-actions">
+          <button class="button-secondary" id="newgame-cancel-button" type="button">Cancel</button>
+          <button class="button-primary" id="newgame-confirm-button" type="button">Start new game</button>
+        </div>
       </section>
     </dialog>
     <dialog class="game-dialog" id="gameover-modal" aria-labelledby="gameover-title">

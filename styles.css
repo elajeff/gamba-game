@@ -80,6 +80,7 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 }
 .brand-name { font-size: 18px; font-weight: 750; letter-spacing: -0.035em; }
 .brand-name span { color: var(--muted); font-size: 14px; font-weight: 450; letter-spacing: 0; }
+.topbar-actions { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .wallet {
   display: flex;
   align-items: center;
@@ -532,7 +533,9 @@ main { padding: 26px 0 28px; }
   .game-panel-footer { flex-direction: column; gap: 5px; }
 }
 @media (max-width: 390px) {
-  .brand-name span { display: none; }
+  .brand-name { display: none; }
+  .topbar-actions { gap: 6px; }
+  .topbar-actions .button-secondary { padding-inline: 8px; }
   .wallet-balance { gap: 4px; }
   .coin-icon { width: 25px; height: 25px; }
   .modal-card { padding: 22px 18px; }
