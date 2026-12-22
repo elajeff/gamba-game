@@ -181,6 +181,7 @@ export function createGameRenderer({
     elements.betInput.disabled = !canPlay || active;
     elements.maxButton.disabled = !canPlay || active;
     quickBetButtons.forEach((button) => { button.disabled = !canPlay || active; });
+    elements.openNewGameButton.disabled = !game.ready || active || Boolean(game.pendingStart);
     updateLoanOptions();
   }
 

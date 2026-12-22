@@ -26,7 +26,7 @@ async function openGame(t, options = {}) {
   });
   const server = {
     state: { ...initialState(), ...options.state }, round: null,
-    commitment: "a".repeat(64), startKeys: [], cashoutKeys: [],
+    commitment: "a".repeat(64),    startKeys: [], cashoutKeys: [], resets: 0,
     gate: options.holdStart ? Promise.withResolvers() : null,
     replayGate: options.holdReplay ? Promise.withResolvers() : null,
     cashoutGate: options.holdCashout ? Promise.withResolvers() : null,
@@ -70,6 +70,12 @@ async function openGame(t, options = {}) {
     if (url.pathname === "/api/state") return reply(server.snapshot());
     if (url.pathname === "/api/fairness") return reply({ totalSeeds: 1, totalRounds: 0, rounds: [],
       seeds: [{ epoch: 1, commitment: server.commitment, revealed_seed: null }] });
+    if (url.pathname === "/api/client-seed") return reply({});
+    if (url.pathname === "/api/game/reset") {
+      server.resets += 1;
+      server.state = { ...initialState(), clientSeed: null };
+      return reply({ ...server.snapshot(), revealed: { epoch: 1, serverSeed: "b".repeat(64), commitment: server.commitment } });
+    }
     if (url.pathname === "/api/round/start") {
       server.startKeys.push(request.headers()["idempotency-key"]);
       if (!server.round) {
@@ -154,6 +160,25 @@ test("loan dialogs keep background controls inert and Escape returns to the deci
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("#bankrupt-modal").evaluate(dialog => dialog.matches(":modal")), true);
+});
+
+test("a new game can be started with gold left, after confirming", { timeout: 15000 }, async t => {
+  const { page, server } = await openGame(t, { state: { balance: 1200 } });
+  await page.locator("#open-new-game-button").click();
+  await page.keyboard.press("Escape");
+  await page.locator("#open-new-game-button").click();
+  await page.locator("#newgame-cancel-button").click();
+  assert.equal(server.resets, 0);
+
+  await page.locator("#open-new-game-button").click();
+  await page.locator("#newgame-confirm-button").click();
+  await page.waitForFunction(() => document.querySelector("#balance").textContent === "888");
+  assert.equal(server.resets, 1);
+  assert.equal(await page.locator("#newgame-modal").evaluate(dialog => dialog.open), false);
+
+  await pressHold(page);
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "RUNNING");
+  assert.equal(await page.locator("#open-new-game-button").isDisabled(), true);
 });
 
 test("releasing while an uncertain start is being replayed still settles the round", { timeout: 15000 }, async t => {

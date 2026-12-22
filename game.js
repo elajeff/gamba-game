@@ -52,6 +52,7 @@ const elements = {
   loanCloseButton: document.getElementById("loan-close-button"),
   loanWarning: document.getElementById("loan-warning"),
   newGameButton: dialogs.elements.newGameButton,
+  openNewGameButton: document.getElementById("open-new-game-button"),
   fairnessCommitment: document.getElementById("fairness-commitment"),
   fairnessClientSeed: document.getElementById("fairness-client-seed"),
   fairnessMessage: document.getElementById("fairness-message"),
@@ -506,10 +507,15 @@ async function takeLoan(principal) {
   }
 }
 
+function setResetButtonsDisabled(disabled) {
+  const { newGameButton, newGameConfirmButton, newGameCancelButton } = dialogs.elements;
+  for (const button of [newGameButton, newGameConfirmButton, newGameCancelButton]) button.disabled = disabled;
+}
+
 async function startNewGame() {
   if (!game.ready || game.resetPending || game.activeRound || game.pendingStart) return;
   game.resetPending = true;
-  elements.newGameButton.disabled = true;
+  setResetButtonsDisabled(true);
   try {
     const reset = await api("/api/game/reset", { method: "POST", body: {}, idempotencyKey: newIdempotencyKey() });
     saveLastReveal(reset.revealed);
@@ -532,7 +538,7 @@ async function startNewGame() {
     setDialogError(error.message || "Couldn't start a new game on the server.");
   } finally {
     game.resetPending = false;
-    elements.newGameButton.disabled = false;
+    setResetButtonsDisabled(false);
     updateUI();
   }
 }
@@ -647,11 +653,15 @@ elements.bankLoanButton.addEventListener("click", openLoanModal);
 elements.loanCloseButton.addEventListener("click", closeLoanModal);
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && dialogs.elements.loanModal.matches(":modal")) closeLoanModal();
+  if (event.key === "Escape" && dialogs.elements.newGameModal.matches(":modal") && !game.resetPending) dialogs.closeNewGameConfirm();
 });
 loanOptionButtons.forEach((button) => {
   button.addEventListener("click", () => void takeLoan(Number(button.dataset.loan)));
 });
 elements.newGameButton.addEventListener("click", () => void startNewGame());
+elements.openNewGameButton.addEventListener("click", dialogs.showNewGameConfirm);
+dialogs.elements.newGameCancelButton.addEventListener("click", dialogs.closeNewGameConfirm);
+dialogs.elements.newGameConfirmButton.addEventListener("click", () => void startNewGame());
 elements.copyCommitmentButton.addEventListener("click", async () => {
   if (!game.commitment) return;
   try {
