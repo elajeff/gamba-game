@@ -72,7 +72,7 @@
                 <details class="fairness-help">
                   <summary>How it works</summary>
                   <p>
-                    The server commits to a hidden seed before play. After revealing it, this check compares its hash and recalculates recorded crash points. It verifies recorded rounds, not whether any were omitted.
+                    The server commits to a hidden seed before play, and this browser saves that commitment and your client seed. Once the seed is revealed, this check compares both with the server's records, checks the hash and recalculates crash points. It verifies recorded rounds, not whether any were omitted.
                   </p>
                 </details>
                 <details id="last-reveal-panel" hidden>

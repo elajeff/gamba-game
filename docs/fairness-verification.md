@@ -1,6 +1,6 @@
 # Checking fairness
 
-`tools/verify-fairness.js` checks an export with Node, separately from the browser and Worker code. The game also has a "Verify past rounds" button.
+`tools/verify-fairness.js` checks an export with Node, separately from the browser and Worker code. The game also has a "Verify past rounds" button, which compares each commitment and client seed with the ones the browser saved before the first round. The script only sees the export, so it can't make that comparison.
 
 ## Input format
 

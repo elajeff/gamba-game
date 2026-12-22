@@ -17,7 +17,7 @@ async function sha256HexUtf8(text) {
   return bytesToHex(digest);
 }
 
-export async function verifyFairnessHistory(api, onProgress = () => {}) {
+export async function verifyFairnessHistory(api, onProgress = () => {}, seenSeeds = {}) {
   const pageSize = 100;
   const first = await api(`/api/fairness?limit=${pageSize}&roundOffset=0&seedOffset=0`);
   const totalRounds = Number(first.totalRounds ?? first.rounds?.length ?? 0);
@@ -42,8 +42,18 @@ export async function verifyFairnessHistory(api, onProgress = () => {}) {
   const verifiedKeys = new Map();
   let verifiedRounds = 0;
   let pendingRounds = 0;
+  let uncomparedSeeds = 0;
+
+  for (const epoch of Object.keys(seenSeeds)) {
+    if (!seedsByEpoch.has(Number(epoch))) failures.push(`Seed epoch ${epoch}: missing from the history`);
+  }
 
   for (const [epoch, seed] of seedsByEpoch) {
+    const seen = seenSeeds[epoch];
+    if (seen && seen.commitment !== seed.commitment) {
+      failures.push(`Seed epoch ${epoch}: commitment differs from the one shown before play`);
+      continue;
+    }
     if (!isHex32Bytes(seed.revealed_seed) || !isHex32Bytes(seed.commitment)) continue;
     const expectedCommitment = await sha256HexUtf8(seed.revealed_seed);
     if (expectedCommitment !== seed.commitment.toLowerCase()) {
@@ -52,9 +62,15 @@ export async function verifyFairnessHistory(api, onProgress = () => {}) {
     }
     const serverKey = await crypto.subtle.importKey("raw", hexToBytes(seed.revealed_seed), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
     verifiedKeys.set(epoch, serverKey);
+    if (!seen) uncomparedSeeds += 1;
   }
 
   for (const { round, seed, edge } of roundRecords) {
+    const seen = seenSeeds[round.epoch];
+    if (seen && seen.clientSeed !== round.client_seed) {
+      failures.push(`Round ${round.id}: client seed differs from the one set before play`);
+      continue;
+    }
     if (seed.revealed_seed == null) {
       pendingRounds += 1;
       continue;
@@ -75,5 +91,5 @@ export async function verifyFairnessHistory(api, onProgress = () => {}) {
     else verifiedRounds += 1;
   }
 
-  return { verifiedSeeds: verifiedKeys.size, verifiedRounds, pendingRounds, failures };
+  return { verifiedSeeds: verifiedKeys.size, verifiedRounds, pendingRounds, uncomparedSeeds, failures };
 }

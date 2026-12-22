@@ -26,6 +26,26 @@ test("browser fairness verifier independently checks a valid supplied history", 
   assert.equal(report.failures.length, 0);
 });
 
+test("browser fairness verifier compares the history with the seeds saved before play", async () => {
+  const saved = { commitment: vector.commitment, clientSeed: vector.clientSeed };
+  const verify = seenSeeds => verifyFairnessHistory(async () => apiResponse(), undefined, seenSeeds);
+
+  const matching = await verify({ 1: saved });
+  assert.deepEqual(matching.failures, []);
+  assert.equal(matching.uncomparedSeeds, 0);
+  assert.equal((await verify({})).uncomparedSeeds, 1);
+
+  for (const [seenSeeds, failure] of [
+    [{ 1: { ...saved, commitment: "f".repeat(64) } }, /commitment differs/],
+    [{ 1: { ...saved, clientSeed: "another-seed" } }, /client seed differs/],
+    [{ 1: saved, 2: saved }, /epoch 2: missing/]
+  ]) {
+    const { failures } = await verify(seenSeeds);
+    assert.equal(failures.length, 1);
+    assert.match(failures[0], failure);
+  }
+});
+
 test("browser fairness verifier reports a mismatching crash point", async () => {
   for (const crashPoint of [1.4, "invalid", "NaN", "Infinity"]) {
     const report = await verifyFairnessHistory(async () => apiResponse(crashPoint));

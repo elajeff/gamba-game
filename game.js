@@ -4,7 +4,7 @@ import { createGameRenderer } from "./game-renderer.js";
 import { initGalaxyCanvas } from "./galaxy-background.js";
 import { verifyFairnessHistory } from "./fairness-client.js";
 import { calculateVisibleMultiplierCents, estimateServerTime, nextServerTimeAnchor } from "./round-clock.js";
-import { readLastReveal, readStoredSession, storeJson } from "./browser-storage.js";
+import { readLastReveal, readSeenSeeds, readStoredSession, rememberSeenSeed, storeJson } from "./browser-storage.js";
 
 /*
  * gamba — backend-connected browser client
@@ -14,6 +14,7 @@ import { readLastReveal, readStoredSession, storeJson } from "./browser-storage.
 const API_BASE = String(window.GAMBA_API_BASE || "").replace(/\/+$/, "");
 const SESSION_STORAGE_KEY = "gamba.backend-session.v1";
 const LAST_REVEAL_KEY = "gamba.last-reveal.v1";
+const SEEN_SEEDS_KEY = "gamba.seen-seeds.v1";
 const STARTING_GOLD = 888;
 const GROWTH_CENTS_PER_SECOND = 80;
 const MAX_MULTIPLIER_CENTS = 1000;
@@ -110,6 +111,7 @@ const game = {
   loansRepaid: {},
   profile: { stats: null, leaderboard: [] },
   roundNumber: 0,
+  epoch: null,
   commitment: null,
   clientSeed: null,
   lastReveal: null
@@ -380,17 +382,33 @@ async function pollRoundStatus() {
 }
 
 async function registerClientSeed() {
-  if (game.clientSeed) return;
-  const seed = newClientSeed();
-  // Commitment has already been received from /api/session or /api/state.
-  const result = await api("/api/client-seed", { method: "POST", body: { clientSeed: seed }, idempotencyKey: newIdempotencyKey() });
-  game.clientSeed = result.clientSeed;
-  if (result.commitment) game.commitment = result.commitment;
-  renderFairness();
+  if (!game.clientSeed) {
+    const seed = newClientSeed();
+    // Commitment has already been received from /api/session or /api/state.
+    await api("/api/client-seed", { method: "POST", body: { clientSeed: seed }, idempotencyKey: newIdempotencyKey() });
+    game.clientSeed = seed;
+    renderFairness();
+  }
+  // Every round start waits for this, so the seeds are saved before a round can use them.
+  try {
+    rememberSeenSeed(localStorage, SEEN_SEEDS_KEY, game.sessionId, game.epoch,
+      { commitment: game.commitment, clientSeed: game.clientSeed });
+  } catch { /* Without storage the batch is reported as not compared. */ }
+}
+
+function loadSeenSeeds() {
+  try {
+    return readSeenSeeds(localStorage, SEEN_SEEDS_KEY, game.sessionId);
+  } catch {
+    return {};
+  }
 }
 
 function updateCommitment(snapshot) {
-  if (snapshot?.commitment) game.commitment = snapshot.commitment;
+  if (snapshot?.commitment) {
+    game.commitment = snapshot.commitment;
+    game.epoch = snapshot.epoch;
+  }
   renderFairness();
 }
 
@@ -1002,15 +1020,16 @@ async function verifyRevealedFairness() {
   try {
     const report = await verifyFairnessHistory(api, (message) => {
       elements.verifyFairnessStatus.textContent = message;
-    });
-    const { verifiedSeeds, verifiedRounds, pendingRounds, failures } = report;
+    }, loadSeenSeeds());
+    const { verifiedSeeds, verifiedRounds, pendingRounds, uncomparedSeeds, failures } = report;
     if (failures.length) {
       elements.verifyFairnessStatus.textContent = `VERIFICATION FAILED (${failures.length} issue(s)): ${failures.slice(0, 5).join("; ")}${failures.length > 5 ? "; more issues omitted" : ""}`;
       elements.verifyFairnessStatus.classList.add("is-error");
     } else if (!verifiedSeeds) {
       elements.verifyFairnessStatus.textContent = `No seed has been revealed yet. ${pendingRounds} round(s) can be checked after you start a new game.`;
     } else {
-      elements.verifyFairnessStatus.textContent = `PASS · ${verifiedSeeds} seed batch(es), ${verifiedRounds} round(s) checked. ${pendingRounds} current round(s) await seed reveal.`;
+      const uncompared = uncomparedSeeds ? ` ${uncomparedSeeds} batch(es) not compared: this browser didn't save their commitment before play.` : "";
+      elements.verifyFairnessStatus.textContent = `PASS · ${verifiedSeeds} seed batch(es), ${verifiedRounds} round(s) checked. ${pendingRounds} current round(s) await seed reveal.${uncompared}`;
       elements.verifyFairnessStatus.classList.add("is-success");
     }
   } catch (error) {
