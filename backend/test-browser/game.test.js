@@ -50,7 +50,7 @@ async function openGame(t, options = {}) {
     return { result: "cashed_out", roundId: round.id, payout, multiplier,
       net: item.net, historyItem: item, state: server.state, serverTime: Date.now() };
   };
-  await page.routeWebSocket("**/api/round/events", socket => server.events.resolve(socket));
+  await page.routeWebSocket("**/api/round/events", socket => options.dropEvents ? socket.close() : server.events.resolve(socket));
   await page.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
@@ -107,6 +107,7 @@ async function openGame(t, options = {}) {
       if (server.cashoutGate) await server.cashoutGate.promise;
       return reply(result);
     }
+    if (url.pathname === "/api/round/status" && options.failStatus) return reply({ error: "test_unavailable" }, 503);
     if (url.pathname === "/api/round/status") return reply({ status: "running", round: server.round, multiplier: 1, serverTime: Date.now() });
     throw new Error(`Unexpected request: ${url.pathname}`);
   });
@@ -202,6 +203,12 @@ test("a page that opens while the server is down connects once it answers", { ti
   assert.equal(server.sessionRequests, 2);
   assert.equal(await page.locator("#round-status").textContent(), "READY");
   assert.equal(await page.locator("#hold-button").isEnabled(), true);
+});
+
+test("the retry message gives the delay used while push events are down", { timeout: 15000 }, async t => {
+  const { page } = await openGame(t, { dropEvents: true, failStatus: true });
+  await pressHold(page);
+  await page.waitForFunction(() => document.querySelector("#round-message").textContent.includes("Retrying status in about 0.5s."));
 });
 
 test("releasing while an uncertain start is being replayed still settles the round", { timeout: 15000 }, async t => {
