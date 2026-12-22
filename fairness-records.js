@@ -50,5 +50,12 @@ export function indexFairnessRecords(seeds, rounds, houseEdgePercent = 1) {
     roundRecords.push({ round, seed, edge });
   }
 
+  // The server numbers the rounds of each epoch 1, 2, 3 without skipping any.
+  for (const { round } of roundRecords) {
+    if (round.nonce > 1 && !nonces.has(`${round.epoch}:${round.nonce - 1}`)) {
+      failures.push(`Seed epoch ${round.epoch}: round ${round.nonce - 1} is missing`);
+    }
+  }
+
   return { seedsByEpoch, roundRecords, failures };
 }

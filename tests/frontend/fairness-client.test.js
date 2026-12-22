@@ -46,6 +46,20 @@ test("browser fairness verifier compares the history with the seeds saved before
   }
 });
 
+test("browser fairness verifier reports rounds left out of the history", async () => {
+  // The seed isn't revealed yet, so only the round numbers are checked.
+  const verify = nonces => verifyFairnessHistory(async () => ({
+    totalRounds: nonces.length, totalSeeds: 1, houseEdgePercent: vector.edgePercent,
+    seeds: [{ epoch: 1, commitment: vector.commitment, revealed_seed: null }],
+    rounds: nonces.map(nonce => ({ id: `round-${nonce}`, epoch: 1, client_seed: vector.clientSeed,
+      nonce, edge_percent: vector.edgePercent, status: "busted", crash_point: 2 }))
+  }), undefined, { 1: { commitment: vector.commitment, clientSeed: vector.clientSeed, lastRound: 3 } });
+
+  assert.deepEqual((await verify([1, 2, 3])).failures, []);
+  assert.deepEqual((await verify([1, 3])).failures, ["Seed epoch 1: round 2 is missing"]);
+  assert.deepEqual((await verify([1, 2])).failures, ["Seed epoch 1: round 3 was played here but is missing"]);
+});
+
 test("browser fairness verifier reports a mismatching crash point", async () => {
   for (const crashPoint of [1.4, "invalid", "NaN", "Infinity"]) {
     const report = await verifyFairnessHistory(async () => apiResponse(crashPoint));

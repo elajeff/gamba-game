@@ -5,7 +5,7 @@ import { LOANS } from "./loans.js";
 import { initGalaxyCanvas } from "./galaxy-background.js";
 import { verifyFairnessHistory } from "./fairness-client.js";
 import { MAX_MULTIPLIER_CENTS, createRoundFlow } from "./round-flow.js";
-import { readLastReveal, readSeenSeeds, readStoredSession, rememberSeenSeed, storeJson } from "./browser-storage.js";
+import { readLastReveal, readSeenSeeds, readStoredSession, rememberLastRound, rememberSeenSeed, storeJson } from "./browser-storage.js";
 
 /*
  * gamba — backend-connected browser client
@@ -139,6 +139,7 @@ const {
   newIdempotencyKey,
   getBet,
   registerClientSeed,
+  saveLastRound,
   updateCommitment,
   applyState,
   refreshState,
@@ -285,6 +286,12 @@ async function registerClientSeed() {
     rememberSeenSeed(localStorage, SEEN_SEEDS_KEY, game.sessionId, game.epoch,
       { commitment: game.commitment, clientSeed: game.clientSeed });
   } catch { /* Without storage the batch is reported as not compared. */ }
+}
+
+function saveLastRound(round) {
+  try {
+    rememberLastRound(localStorage, SEEN_SEEDS_KEY, game.sessionId, round);
+  } catch { /* Without storage only gaps between rounds can be found. */ }
 }
 
 function loadSeenSeeds() {

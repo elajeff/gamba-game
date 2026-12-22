@@ -22,6 +22,7 @@ export function createRoundFlow({
   newIdempotencyKey,
   getBet,
   registerClientSeed,
+  saveLastRound,
   updateCommitment,
   applyState,
   refreshState,
@@ -279,6 +280,7 @@ export function createRoundFlow({
   }
 
   async function handleStartResponse(response, pending) {
+    saveLastRound(response.round);
     if (game.pendingStart !== pending) return;
     syncServerClock(response.serverTime);
     const event = pending.settlementEvent;

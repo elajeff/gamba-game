@@ -44,8 +44,11 @@ export async function verifyFairnessHistory(api, onProgress = () => {}, seenSeed
   let pendingRounds = 0;
   let uncomparedSeeds = 0;
 
-  for (const epoch of Object.keys(seenSeeds)) {
+  for (const [epoch, { lastRound }] of Object.entries(seenSeeds)) {
     if (!seedsByEpoch.has(Number(epoch))) failures.push(`Seed epoch ${epoch}: missing from the history`);
+    else if (lastRound && !roundRecords.some(({ round }) => round.epoch === Number(epoch) && round.nonce === lastRound)) {
+      failures.push(`Seed epoch ${epoch}: round ${lastRound} was played here but is missing`);
+    }
   }
 
   for (const [epoch, seed] of seedsByEpoch) {
