@@ -25,13 +25,9 @@ function gameDialogs() {
   return [elements.bankruptModal, elements.loanModal, elements.gameoverModal, elements.newGameModal];
 }
 
-function closeDialog(dialog) {
-  if (dialog.open) dialog.close();
-}
-
 function showDialog(dialog) {
   for (const other of gameDialogs()) {
-    if (other !== dialog) closeDialog(other);
+    if (other !== dialog) other.close();
   }
   if (!dialog.open) dialog.showModal();
 }
@@ -41,7 +37,7 @@ function focusFirst(container) {
   if (focusable) focusable.focus();
 }
 
-export function resetBankruptcy() {
+function resetBankruptcy() {
   elements.bankruptKicker.textContent = "BALANCE: 0 GOLD";
   elements.bankruptTitle.textContent = "No gold left";
   elements.bankruptError.textContent = "";
@@ -102,7 +98,7 @@ export function closeLoan(waitingForLoan) {
     showDialog(elements.bankruptModal);
     elements.bankLoanButton.focus();
   } else {
-    closeDialog(elements.loanModal);
+    elements.loanModal.close();
   }
 }
 
@@ -113,11 +109,11 @@ export function showNewGameConfirm() {
 }
 
 export function closeNewGameConfirm() {
-  closeDialog(elements.newGameModal);
+  elements.newGameModal.close();
 }
 
 export function closeAll() {
-  for (const dialog of gameDialogs()) closeDialog(dialog);
+  for (const dialog of gameDialogs()) dialog.close();
 }
 
 export function showError(message) {

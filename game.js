@@ -43,11 +43,9 @@ const elements = {
   statStaked: document.getElementById("stat-total-staked"),
   statPayout: document.getElementById("stat-total-payout"),
   leaderboardList: document.getElementById("leaderboard-list"),
-  acceptDefeatButton: dialogs.elements.acceptDefeatButton,
   bankLoanButton: dialogs.elements.bankLoanButton,
   loanCloseButton: document.getElementById("loan-close-button"),
   loanWarning: document.getElementById("loan-warning"),
-  newGameButton: dialogs.elements.newGameButton,
   openNewGameButton: document.getElementById("open-new-game-button"),
   fairnessCommitment: document.getElementById("fairness-commitment"),
   fairnessClientSeed: document.getElementById("fairness-client-seed"),
@@ -148,21 +146,11 @@ const {
   showGameOver
 });
 
-function loadStoredSession() {
-  try {
-    return readStoredSession(localStorage, SESSION_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function loadSavedLastReveal() {
-  try {
-    return readLastReveal(localStorage, LAST_REVEAL_KEY);
-  } catch {
-    return null;
-  }
-}
+// Touching the localStorage global throws when browser storage is blocked.
+const store = {
+  getItem: (key) => localStorage.getItem(key),
+  setItem: (key, value) => localStorage.setItem(key, value)
+};
 
 function formatGold(amount) {
   return Math.floor(Number(amount) || 0).toLocaleString("en-US");
@@ -189,15 +177,6 @@ function getBet() {
   return value;
 }
 
-
-function applyProfile(profile) {
-  if (!profile || typeof profile !== "object") return;
-  game.profile = {
-    stats: profile.stats || game.profile?.stats || null,
-    leaderboard: Array.isArray(profile.leaderboard) ? profile.leaderboard : (game.profile?.leaderboard || [])
-  };
-  renderProfile();
-}
 
 function hasUsedAllLoans(flags = game.loansTaken) {
   return Object.keys(LOANS).every((principal) => Boolean(flags?.[principal]));
@@ -231,21 +210,13 @@ function renderFairness() {
     elements.lastRevealEpoch.textContent = `Seed batch ${savedReveal.epoch} · revealed`;
     elements.lastRevealSeed.textContent = savedReveal.serverSeed;
     elements.lastRevealCommitment.textContent = savedReveal.commitment;
-  } else {
-    elements.lastRevealPanel.hidden = true;
-    elements.lastRevealSeed.textContent = "";
-    elements.lastRevealCommitment.textContent = "";
   }
 }
 
 function saveLastReveal(revealed) {
-  game.lastReveal = {
-    epoch: revealed.epoch,
-    serverSeed: revealed.serverSeed,
-    commitment: revealed.commitment
-  };
+  game.lastReveal = revealed;
   try {
-    storeJson(localStorage, LAST_REVEAL_KEY, game.lastReveal);
+    storeJson(store, LAST_REVEAL_KEY, game.lastReveal);
   } catch { /* The server's fairness endpoint remains authoritative if browser storage is unavailable. */ }
   renderFairness();
 }
@@ -260,7 +231,10 @@ function applyState(state, profile = null, { updateModals = true } = {}) {
   game.loansTaken = state.loansTaken;
   game.loansRepaid = state.loansRepaid;
   game.clientSeed = state.clientSeed || null;
-  if (profile) applyProfile(profile);
+  if (profile) {
+    game.profile = profile;
+    renderProfile();
+  }
   renderHistory(Array.isArray(state.history) ? state.history : []);
   updateUI();
 
@@ -275,7 +249,7 @@ function applyState(state, profile = null, { updateModals = true } = {}) {
 }
 
 async function registerClientSeed() {
-  const saved = loadSeenSeeds()[game.epoch];
+  const saved = readSeenSeeds(store, SEEN_SEEDS_KEY, game.sessionId)[game.epoch];
   // Before the first round, replace a seed this browser didn't make: the server could have picked it.
   // Later than that a new seed wouldn't match the earlier rounds, so the batch is left as not compared.
   if (game.clientSeed && (saved || game.roundNumber)) return;
@@ -283,7 +257,7 @@ async function registerClientSeed() {
   // Saved before sending, so a retry or another tab sends the same seed.
   // The commitment has already been received from /api/session or /api/state.
   try {
-    rememberSeenSeed(localStorage, SEEN_SEEDS_KEY, game.sessionId, game.epoch,
+    rememberSeenSeed(store, SEEN_SEEDS_KEY, game.sessionId, game.epoch,
       { commitment: game.commitment, clientSeed: seed });
   } catch { /* Without storage the batch is reported as not compared. */ }
   await api("/api/client-seed", { method: "POST", body: { clientSeed: seed }, idempotencyKey: newIdempotencyKey() });
@@ -293,22 +267,14 @@ async function registerClientSeed() {
 
 function saveLastRound(round) {
   try {
-    rememberLastRound(localStorage, SEEN_SEEDS_KEY, game.sessionId, round);
+    rememberLastRound(store, SEEN_SEEDS_KEY, game.sessionId, round);
   } catch { /* Without storage only gaps between rounds can be found. */ }
 }
 
 function saveShownResult(round, result) {
   try {
-    rememberShownResult(localStorage, SEEN_SEEDS_KEY, game.sessionId, round, result);
+    rememberShownResult(store, SEEN_SEEDS_KEY, game.sessionId, round, result);
   } catch { /* Without storage the result can't be compared later. */ }
-}
-
-function loadSeenSeeds() {
-  try {
-    return readSeenSeeds(localStorage, SEEN_SEEDS_KEY, game.sessionId);
-  } catch {
-    return {};
-  }
 }
 
 function updateCommitment(snapshot) {
@@ -367,9 +333,6 @@ function connectRoundEvents() {
     if (game.activeRound) scheduleStatusPoll();
     scheduleEventReconnect();
   });
-  socket.addEventListener("error", () => {
-    try { socket.close(); } catch { /* close event performs reconnect */ }
-  });
 }
 
 async function openSession(snapshot, resumed) {
@@ -388,7 +351,7 @@ async function openSession(snapshot, resumed) {
 
 async function initializeBackend() {
   if (!API_BASE) throw new Error("Backend URL is not configured. Open backend-config.js and set GAMBA_API_BASE.");
-  const stored = loadStoredSession();
+  const stored = readStoredSession(store, SESSION_STORAGE_KEY);
   if (stored) {
     game.sessionId = stored.sessionId;
     game.token = stored.token;
@@ -397,7 +360,6 @@ async function initializeBackend() {
       return;
     } catch (error) {
       if (error.status !== 401) throw error;
-      try { localStorage.removeItem(SESSION_STORAGE_KEY); } catch { /* ignore */ }
       game.sessionId = null;
       game.token = null;
     }
@@ -408,7 +370,7 @@ async function initializeBackend() {
   game.sessionId = created.sessionId;
   game.token = created.token;
   try {
-    storeJson(localStorage, SESSION_STORAGE_KEY, {
+    storeJson(store, SESSION_STORAGE_KEY, {
       sessionId: game.sessionId,
       token: game.token
     });
@@ -453,7 +415,6 @@ function setDialogError(message) {
 }
 
 function showBankruptcyPrompt() {
-  if (game.balance > 0 || !game.waitingForLoan || game.gameOver) return;
   const due = overdueTotal();
   updateUI();
   dialogs.showBankruptcy({
@@ -477,7 +438,7 @@ function showGameOver(eyebrow, copy, title = "Game over") {
 async function acceptDefeat() {
   if (!game.ready || game.endPending || game.activeRound) return;
   game.endPending = true;
-  elements.acceptDefeatButton.disabled = true;
+  dialogs.elements.acceptDefeatButton.disabled = true;
   const couldBorrow = hasUsableLoan();
   try {
     const response = await api("/api/game/end", { method: "POST", body: {}, idempotencyKey: newIdempotencyKey() });
@@ -490,7 +451,6 @@ async function acceptDefeat() {
       // If the reset request fails, reuse the same dialog as a retry path instead of opening a second one.
       if (game.gameOver) showExhaustedLoansEndState();
     } else {
-      dialogs.closeAll();
       applyState(response.state, response.profile);
       if (couldBorrow) showGameOver("BALANCE DEPLETED", "Your balance reached 0 gold and you chose not to borrow again.", "No gold left");
       else showGameOver("LOAN DEFAULT", "No remaining loan could cover the overdue repayments.", "Loan not repaid");
@@ -499,7 +459,7 @@ async function acceptDefeat() {
     setDialogError(error.message || "Couldn't end this game on the server.");
   } finally {
     game.endPending = false;
-    elements.acceptDefeatButton.disabled = false;
+    dialogs.elements.acceptDefeatButton.disabled = false;
   }
 }
 
@@ -521,7 +481,6 @@ async function takeLoan(principal) {
   updateUI();
   try {
     const response = await api("/api/loan", { method: "POST", body: { principal }, idempotencyKey: newIdempotencyKey() });
-    dialogs.closeAll();
     applyState(response.state, response.profile);
     if (response.defaulted || response.state.gameOver) {
       showGameOver("LOAN DEFAULT", "The overdue repayments could not be settled. This game has ended.", "Loan not repaid");
@@ -536,7 +495,6 @@ async function takeLoan(principal) {
     elements.multiplierCaption.textContent = "Place a bet to start the next round.";
     elements.holdButtonTitle.textContent = "HOLD TO START";
     setRoundStatus("LOAN TAKEN");
-    elements.holdButton.focus();
   } catch (error) {
     try { await refreshState(); } catch { /* Keep last known state visible. */ }
     // Set after the refresh: it can reopen the "No gold left" dialog, which clears the error line.
@@ -562,18 +520,13 @@ async function startNewGame() {
     saveLastReveal(reset.revealed);
     updateCommitment(reset);
     applyState(reset.state, reset.profile);
-    dialogs.closeAll();
-    dialogs.resetBankruptcy();
     elements.betInput.value = "88";
-    elements.multiplier.classList.remove("live");
     resetMultiplierBoard();
     elements.multiplierCaption.textContent = "Hold to start. Release to cash out.";
     elements.holdButtonTitle.textContent = "HOLD TO START";
     setRoundStatus("READY");
     await registerClientSeed();
     setMessage(`New seed batch started. Batch ${reset.revealed.epoch} is now available to verify.`, "success");
-    updateUI();
-    renderFairness();
     elements.holdButton.focus();
   } catch (error) {
     setDialogError(error.message || "Couldn't start a new game on the server.");
@@ -592,7 +545,7 @@ async function verifyRevealedFairness() {
   try {
     const report = await verifyFairnessHistory(api, (message) => {
       elements.verifyFairnessStatus.textContent = message;
-    }, loadSeenSeeds());
+    }, readSeenSeeds(store, SEEN_SEEDS_KEY, game.sessionId));
     const { verifiedSeeds, verifiedRounds, pendingRounds, uncomparedSeeds, failures } = report;
     if (failures.length) {
       elements.verifyFairnessStatus.textContent = `VERIFICATION FAILED (${failures.length} issue(s)): ${failures.slice(0, 5).join("; ")}${failures.length > 5 ? "; more issues omitted" : ""}`;
@@ -689,7 +642,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-elements.acceptDefeatButton.addEventListener("click", () => {
+dialogs.elements.acceptDefeatButton.addEventListener("click", () => {
   if (game.gameOver) void startNewGame();
   else void acceptDefeat();
 });
@@ -702,7 +655,7 @@ document.addEventListener("keydown", (event) => {
 loanOptionButtons.forEach((button) => {
   button.addEventListener("click", () => void takeLoan(Number(button.dataset.loan)));
 });
-elements.newGameButton.addEventListener("click", () => void startNewGame());
+dialogs.elements.newGameButton.addEventListener("click", () => void startNewGame());
 elements.openNewGameButton.addEventListener("click", dialogs.showNewGameConfirm);
 dialogs.elements.newGameCancelButton.addEventListener("click", dialogs.closeNewGameConfirm);
 dialogs.elements.newGameConfirmButton.addEventListener("click", () => void startNewGame());
@@ -720,7 +673,7 @@ elements.verifyFairnessButton.addEventListener("click", () => void verifyReveale
 async function boot(attempt = 0) {
   game.initializing = true;
   if (attempt) setRoundStatus("READY");
-  else game.lastReveal = loadSavedLastReveal();
+  else game.lastReveal = readLastReveal(store, LAST_REVEAL_KEY);
   renderFairness();
   updateUI();
   try {
@@ -730,8 +683,6 @@ async function boot(attempt = 0) {
   } catch (error) {
     game.initializing = false;
     game.ready = false;
-    elements.holdButton.disabled = true;
-    elements.betInput.disabled = true;
     setRoundStatus("OFFLINE");
     // Without a configured backend URL there is nothing to retry.
     const retrySeconds = API_BASE ? Math.min(30, 2 ** (attempt + 1)) : null;

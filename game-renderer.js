@@ -148,23 +148,15 @@ export function createGameRenderer({
       const principal = Number(button.dataset.loan);
       const loan = loans[principal];
       const taken = Boolean(game.loansTaken[principal]);
-      const activeLoan = game.activeLoans.some((item) => item.principal === principal);
-      const repaid = Boolean(game.loansRepaid[principal]);
-      const tier = button.querySelector(".loan-tier");
-      button.disabled = !canBorrow || !isUsableLoan(principal) || game.loanPending;
-      tier.textContent = activeLoan ? "ACTIVE LOAN" : repaid ? "REPAID" : taken ? "USED THIS GAME"
-        : isUsableLoan(principal) ? loan.tier : "TOO SMALL";
-    });
-
-    Object.keys(loans).forEach((key) => {
-      const principal = Number(key);
-      const loan = loans[principal];
-      const { status, details } = loanStatusElements[key];
+      const { status, details } = loanStatusElements[principal];
       const activeLoan = game.activeLoans.find((item) => item.principal === principal);
-      const taken = Boolean(game.loansTaken[principal]);
       const repaid = Boolean(game.loansRepaid[principal]);
+      const usable = isUsableLoan(principal);
+      button.disabled = !canBorrow || !usable || game.loanPending;
+      button.querySelector(".loan-tier").textContent = activeLoan ? "ACTIVE LOAN" : repaid ? "REPAID" : taken ? "USED THIS GAME"
+        : usable ? loan.tier : "TOO SMALL";
       status.textContent = activeLoan ? "ACTIVE" : repaid ? "REPAID" : taken ? "USED"
-        : isUsableLoan(principal) ? "AVAILABLE" : "TOO SMALL";
+        : usable ? "AVAILABLE" : "TOO SMALL";
       status.classList.toggle("is-active", Boolean(activeLoan));
       status.classList.toggle("is-used", taken && !activeLoan && !repaid);
       status.classList.toggle("is-repaid", repaid);
