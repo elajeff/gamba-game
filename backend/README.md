@@ -4,7 +4,7 @@ Cloudflare Worker API with one SQLite-backed Durable Object per anonymous game s
 
 ## Local development
 
-Requirements: Node.js 22+. From this directory, run:
+Requirements: Node.js 22.13+. From this directory, run:
 
 ```powershell
 npm.cmd ci

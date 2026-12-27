@@ -47,7 +47,7 @@ The script recomputes the commitments and crash points with Node's own crypto mo
 
 ## Run locally
 
-You need Node.js 22+ and Python 3. Serve the frontend from the repository root:
+You need Node.js 22.13+ and Python 3. Serve the frontend from the repository root:
 
 ```powershell
 py -m http.server 5500
