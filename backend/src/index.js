@@ -72,13 +72,9 @@ export default {
       const stub = env.GAME_SESSIONS.get(id);
       // Preserve the original upgrade request for WebSockets; ordinary API requests use
       // the internal origin so route handling does not depend on the public hostname.
-      let forwarded = isEventSocket ? request : new Request(`https://session.internal${url.pathname}${url.search}`, request);
-      if (!isEventSocket) {
-        const headers = new Headers(forwarded.headers);
-        // The internal tracing header is always overwritten at the trusted edge.
-        headers.set("x-gamba-request-id", requestId);
-        forwarded = new Request(forwarded, { headers });
-      }
+      const forwarded = isEventSocket ? request : new Request(`https://session.internal${url.pathname}${url.search}`, request);
+      // The internal tracing header is always overwritten at the trusted edge.
+      if (!isEventSocket) forwarded.headers.set("x-gamba-request-id", requestId);
       const response = await stub.fetch(forwarded);
       // Re-wrapping a 101 response would discard the WebSocket upgrade.
       if (isEventSocket && response.status === 101) return response;

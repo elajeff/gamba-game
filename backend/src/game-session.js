@@ -23,9 +23,9 @@ import {
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_-]{16,100}$/;
 const EARLY_RELEASE_WINDOW_MS = 60_000;
 
-function requireIdempotencyKey(key) {
-  if (!key || !IDEMPOTENCY_KEY_PATTERN.test(key)) {
-    throw new ApiError(400, "idempotency_key_required", "Send a unique Idempotency-Key header (16–100 URL-safe characters).");
+function requireIdempotencyKey(key, maxLength = 100) {
+  if (!key || key.length > maxLength || !IDEMPOTENCY_KEY_PATTERN.test(key)) {
+    throw new ApiError(400, "idempotency_key_required", `Send a unique Idempotency-Key header (16–${maxLength} URL-safe characters).`);
   }
 }
 
@@ -80,8 +80,7 @@ export class GameSession {
   async clearSettlementAlarm(settledRoundId) {
     try {
       // A background cleanup for an older round must never delete a newer round's alarm.
-      const active = this.getActiveRound();
-      if (active && active.id !== settledRoundId) return;
+      if (this.getActiveRound()) return;
       await this.ctx.storage.deleteAlarm();
     } catch (error) {
       logOperationalError("settlement_alarm_cleanup_failed", { roundId: settledRoundId }, error);
@@ -92,7 +91,6 @@ export class GameSession {
     const round = this.getActiveRound();
     if (!round) return;
     const state = this.readState();
-    if (!state) return;
     if (this.settleIfDue(round, state, Date.now())) return;
     // Alarms are at-least-once; if the platform fires a little early, reschedule once the due time is reached.
     await this.ctx.storage.setAlarm(Math.max(Date.now() + 50, this.settlementAt(round)));
@@ -153,13 +151,6 @@ export class GameSession {
     });
   }
 
-  webSocketMessage(socket, message) {
-    // This channel is server-push only. Ignore client data rather than treating it as gameplay input.
-    if (typeof message === "string" && message.length > 0) {
-      try { socket.send(JSON.stringify({ type: "error", error: "server_push_only" })); } catch { /* disconnected */ }
-    }
-  }
-
   broadcastRoundSettled(response, roundId, startKey = null) {
     const message = JSON.stringify({
       ...response,
@@ -168,9 +159,7 @@ export class GameSession {
       ...(startKey ? { startKey } : {}),
       serverTime: Date.now()
     });
-    let sockets;
-    try { sockets = this.ctx.getWebSockets(); } catch { return; }
-    for (const socket of sockets) {
+    for (const socket of this.ctx.getWebSockets()) {
       try { socket.send(message); } catch { /* A stale socket must not block durable settlement. */ }
     }
   }
@@ -276,9 +265,7 @@ export class GameSession {
   async releaseIntent(body, idempotencyKey) {
     const state = requireState(this.readState());
     // Prefixing the internal cash-out key must remain inside the common 100-character limit.
-    if (!idempotencyKey || !/^[A-Za-z0-9_-]{16,90}$/.test(idempotencyKey)) {
-      throw new ApiError(400, "idempotency_key_required", "Send a unique Idempotency-Key header (16–90 URL-safe characters).");
-    }
+    requireIdempotencyKey(idempotencyKey, 90);
     const startKey = body?.startKey;
     if (typeof startKey !== "string" || !IDEMPOTENCY_KEY_PATTERN.test(startKey)) {
       throw new ApiError(400, "start_key_required", "Provide the idempotency key used to start the round.");
@@ -309,11 +296,8 @@ export class GameSession {
     this.ctx.storage.transactionSync(() => {
       // Stale entries can only result from a start request that failed before creating a round.
       this.cleanupExpiredRecords(now);
-      const previousIntent = this.sql.exec("SELECT start_key FROM early_release_intents WHERE start_key=?", startKey).toArray()[0];
-      if (!previousIntent) {
-        this.sql.exec("INSERT INTO early_release_intents(start_key,release_key,released_at,created_at) VALUES(?,?,?,?)",
-          startKey, idempotencyKey, now, now);
-      }
+      this.sql.exec("INSERT OR IGNORE INTO early_release_intents(start_key,release_key,released_at,created_at) VALUES(?,?,?,?)",
+        startKey, idempotencyKey, now, now);
       this.storeIdempotent(idempotencyKey, "round-release-intent", queued);
     });
     return json(queued);
@@ -373,7 +357,6 @@ export class GameSession {
     const epoch = state.currentEpoch;
     const clientSeed = state.clientSeed;
     const seedRow = this.sql.exec("SELECT * FROM seeds WHERE epoch=?", epoch).toArray()[0];
-    if (!seedRow) throw new ApiError(500, "seed_missing", "Current fairness seed is unavailable.");
     const seed = await decryptSeed(seedRow.seed_iv, seedRow.seed_cipher, this.env.SEED_ENCRYPTION_KEY);
     const nonce = state.roundNumber + 1;
     const digest = await hmacBytes(hexToBytes(seed), `${clientSeed}:${nonce}`);
@@ -409,13 +392,12 @@ export class GameSession {
         // The release reached the server before this round was committed. Its only fair
         // interpretation is cash-out at the start boundary (x1.00), still subject to bust-at-x1.
         const bustedAtStart = 1 >= crashPoint;
-        const multiplier = bustedAtStart ? crashPoint : 1;
         const settlement = this.writeSettlement(
           roundRecord, latest, bustedAtStart ? "busted" : "cashed_out",
-          multiplier, bustedAtStart ? 0 : stake, startedAt
+          1, bustedAtStart ? 0 : stake, startedAt
         );
         this.sql.exec("DELETE FROM early_release_intents WHERE start_key=?", idempotencyKey);
-        response = { round: roundPayload, ...settlement, multiplier };
+        response = { round: roundPayload, ...settlement, multiplier: 1 };
       } else {
         response = { round: roundPayload, state: { balance: latest.balance, roundNumber: latest.roundNumber } };
       }
@@ -576,11 +558,10 @@ export class GameSession {
         state.activeLoans = state.activeLoans.filter(item => item !== oldLoan);
       } else {
         state.gameOver = true;
-        state.waitingForLoan = false;
         break;
       }
     }
-    if (!state.gameOver) state.waitingForLoan = false;
+    state.waitingForLoan = false;
     const response = { state: this.publicState(state), loan: { ...loan, roundsLeft: loan.rounds + extension }, extension, immediateRepayments, defaulted: state.gameOver };
     this.ctx.storage.transactionSync(() => {
       this.writeState(state);
@@ -618,9 +599,6 @@ export class GameSession {
       const latestState = this.readState();
       if (!latestState || JSON.stringify(latestState) !== resetStateSnapshot || latestState.currentEpoch !== oldEpoch) {
         throw new ApiError(409, "game_state_changed", "Game state changed while reset was being prepared. Refresh and try again.");
-      }
-      if (this.getActiveRound()) {
-        throw new ApiError(409, "round_in_progress", "A round must settle before resetting.");
       }
       this.sql.exec("UPDATE seeds SET revealed_seed=?, revealed_at=? WHERE epoch=? AND revealed_seed IS NULL", oldSeed, Date.now(), oldEpoch);
       this.sql.exec("INSERT INTO seeds(epoch,commitment,seed_iv,seed_cipher,created_at) VALUES(?,?,?,?,?)", oldEpoch + 1, commitment, encrypted.iv, encrypted.ciphertext, Date.now());
