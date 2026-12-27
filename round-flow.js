@@ -24,7 +24,6 @@ export function createRoundFlow({
   registerClientSeed,
   saveLastRound,
   saveShownResult,
-  updateCommitment,
   applyState,
   refreshState,
   showBankruptcyPrompt,
@@ -67,14 +66,12 @@ export function createRoundFlow({
 
   function takeHold(source, identifier) {
     game.holdSource = source;
-    game.activePointerId = source === "pointer" ? identifier : null;
-    game.keyboardCode = source === "keyboard" ? identifier : null;
+    game.holdId = identifier;
   }
 
   function clearHoldState() {
     game.holdSource = null;
-    game.activePointerId = null;
-    game.keyboardCode = null;
+    game.holdId = null;
     setHoldPressed(false);
   }
 
@@ -119,7 +116,6 @@ export function createRoundFlow({
     scheduleAnimation();
   }
 
-  // statusFailureCount is capped where it is raised.
   function statusPollDelay() {
     const pushConnected = game.eventSocket?.readyState === WebSocket.OPEN;
     const baseDelay = pushConnected ? STATUS_POLL_MS : STATUS_FALLBACK_POLL_MS;
@@ -165,10 +161,7 @@ export function createRoundFlow({
   function recoverRound(activeRound) {
     game.activeRound = {
       id: activeRound.id,
-      stake: Number(activeRound.stake),
-      startedAt: Number(activeRound.startedAt),
-      commitment: activeRound.commitment || game.commitment,
-      cashoutKey: null
+      startedAt: Number(activeRound.startedAt)
     };
     game.recoveredRound = true;
     game.multiplierCents = calculateVisibleMultiplierCents(
@@ -176,7 +169,6 @@ export function createRoundFlow({
     );
     elements.multiplier.classList.add("live");
     elements.multiplier.classList.remove("busted");
-    elements.meterTrack.classList.remove("busted");
     elements.holdButtonTitle.textContent = "ROUND RECOVERED";
     elements.multiplierCaption.textContent = "This round was interrupted. Its committed result will settle automatically; cash-out is disabled after recovery.";
     setRoundStatus("RUNNING", "live");
@@ -202,14 +194,11 @@ export function createRoundFlow({
     updateMultiplierDisplay();
     if (item.result === "BUSTED") {
       elements.multiplier.classList.add("busted");
-      elements.meterTrack.classList.add("busted");
       elements.multiplierCaption.textContent = `Last round crashed at x${displayedMultiplier}.`;
       elements.holdButtonTitle.textContent = "BUST";
       setRoundStatus("BUST", "busted");
       setMessage(`Recovered session: round ${item.round} crashed at x${displayedMultiplier}. Lost ${formatGold(item.stake)} gold.`, "danger");
     } else {
-      elements.multiplier.classList.remove("busted");
-      elements.meterTrack.classList.remove("busted");
       elements.multiplierCaption.textContent = `Last cash-out at x${displayedMultiplier}.`;
       elements.holdButtonTitle.textContent = "HOLD TO START";
       setRoundStatus("LAST ROUND SETTLED");
@@ -231,10 +220,8 @@ export function createRoundFlow({
       keepalive: true
     }).then((result) => {
       pending.releaseResult = result;
-      return result;
     }).catch((error) => {
       pending.releaseResult = { releaseMode: "failed", error };
-      return pending.releaseResult;
     });
   }
 
@@ -308,7 +295,6 @@ export function createRoundFlow({
     game.activeRound = { ...response.round, cashoutKey: pending.releaseRequested ? pending.cashoutKey : null };
     game.recoveredRound = false;
     elements.multiplier.classList.add("live");
-    setHoldPressed(true);
     elements.holdButtonTitle.textContent = "RELEASE TO CASH OUT";
     elements.multiplierCaption.textContent = "Release to cash out at the current multiplier.";
     setRoundStatus("RUNNING", "live");
@@ -363,26 +349,9 @@ export function createRoundFlow({
 
   async function finishFromServerResult(response, roundId, pending = null) {
     const isCurrent = () => pending ? game.pendingStart === pending : game.activeRound?.id === roundId;
-    if (!roundId || !isCurrent() || game.settlingRoundId === roundId) return;
+    if (!roundId || !isCurrent()) return;
     const result = response.result || response.status;
     if (result === "running") return;
-    game.settlingRoundId = roundId;
-    try {
-      if (!response.state) {
-        const snapshot = await api("/api/state");
-        if (!isCurrent()) return;
-        response.state = snapshot.state;
-        updateCommitment(snapshot);
-      }
-    } catch (error) {
-      if (isCurrent()) {
-        setMessage(`Round settled, but refreshing the wallet failed. Reconnecting… ${error.message}`, "danger");
-        void refreshState().catch(() => {});
-      }
-      return;
-    } finally {
-      if (game.settlingRoundId === roundId) game.settlingRoundId = null;
-    }
     const historyItem = response.historyItem || (response.state.history || []).find((item) => item.roundId === roundId) || null;
     // Settling endpoints include a bust crash point. Avoid a second API request for presentation.
     const crashPoint = response.crashPoint;
@@ -399,9 +368,7 @@ export function createRoundFlow({
 
     applyState(response.state, response.profile, { updateModals: false });
     const isBust = result === "busted";
-    const multiplier = isBust
-      ? (Number.isFinite(Number(crashPoint)) ? Number(crashPoint) : Math.max(1, Number(historyItem?.multiplier) || 1))
-      : response.multiplier ?? historyItem?.multiplier ?? MAX_MULTIPLIER_CENTS / 100;
+    const multiplier = isBust ? crashPoint : response.multiplier ?? historyItem?.multiplier ?? MAX_MULTIPLIER_CENTS / 100;
     game.multiplierCents = settledMultiplierCents(multiplier);
     const displayedMultiplier = (game.multiplierCents / 100).toFixed(2);
     updateMultiplierDisplay();
@@ -411,14 +378,11 @@ export function createRoundFlow({
 
     if (isBust) {
       elements.multiplier.classList.add("busted");
-      elements.meterTrack.classList.add("busted");
       elements.multiplierCaption.textContent = `Crashed at x${displayedMultiplier}.`;
       elements.holdButtonTitle.textContent = "BUST";
       setRoundStatus("BUST", "busted");
       setMessage(`Crashed at x${displayedMultiplier}. You lost ${formatGold(historyItem?.stake ?? response.state?.history?.at(-1)?.stake ?? 0)} gold.`, "danger");
     } else {
-      elements.multiplier.classList.remove("busted");
-      elements.meterTrack.classList.remove("busted");
       elements.multiplierCaption.textContent = `Cashed out at x${displayedMultiplier}.`;
       elements.holdButtonTitle.textContent = "HOLD TO START";
       setRoundStatus("CASHED OUT");
@@ -503,26 +467,12 @@ export function createRoundFlow({
   }
 
   function releaseHold(source, identifier = null) {
-    if (game.pendingStart && game.holdSource === source) {
-      if (source === "pointer" && game.activePointerId !== identifier) return;
-      if (source === "keyboard" && game.keyboardCode !== identifier) return;
-      requestEarlyRelease();
-      return;
-    }
-    if (!game.activeRound || game.holdSource !== source) return;
-    if (source === "pointer" && game.activePointerId !== identifier) return;
-    if (source === "keyboard" && game.keyboardCode !== identifier) return;
+    if (game.holdSource !== source || game.holdId !== identifier) return;
     void cashOut();
   }
 
   function releaseAnyHold() {
-    if (game.pendingStart && game.holdSource) {
-      requestEarlyRelease();
-      return;
-    }
-    if (game.activeRound && game.holdSource) {
-      void cashOut();
-    }
+    if (game.holdSource) void cashOut();
   }
 
   return {
