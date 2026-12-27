@@ -44,7 +44,6 @@ export class GameSession {
     this.ctx = ctx;
     this.env = env;
     this.sql = ctx.storage.sql;
-    this.pendingStartPromises = new Map();
     initializeGameSessionSchema(this.sql);
     // Recover an active round created before a deploy or browser interruption.
     this.ctx.blockConcurrencyWhile(async () => {
@@ -334,23 +333,7 @@ export class GameSession {
     const existing = this.sql.exec("SELECT response_json FROM rounds WHERE idempotency_key=?", idempotencyKey).toArray()[0];
     if (existing?.response_json) return this.replayRoundStart(JSON.parse(existing.response_json));
 
-    // Reuse the same in-flight operation for retries with the same idempotency key.
-    const pending = this.pendingStartPromises.get(idempotencyKey);
-    if (pending) {
-      const result = await pending;
-      return json(result.data, result.status);
-    }
-
-    const operation = this.startRoundCore(body, idempotencyKey).then(async (response) => ({ status: response.status, data: await response.json() }));
-    this.pendingStartPromises.set(idempotencyKey, operation);
-    try {
-      const result = await operation;
-      return json(result.data, result.status);
-    } finally {
-      if (this.pendingStartPromises.get(idempotencyKey) === operation) {
-        this.pendingStartPromises.delete(idempotencyKey);
-      }
-    }
+    return this.startRoundCore(body, idempotencyKey);
   }
 
   async startRoundCore(body, idempotencyKey) {
