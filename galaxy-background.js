@@ -1,7 +1,6 @@
 // Static particle-field renderer. Kept separate from game state and round logic.
 export function initGalaxyCanvas() {
   const canvas = document.querySelector(".galaxy-particles");
-  if (!canvas) return;
   const context = canvas.getContext("2d", { alpha: true, desynchronized: true });
   if (!context) return;
 
@@ -31,7 +30,6 @@ export function initGalaxyCanvas() {
     { length: 37 },
     (_, alpha) => `rgba(${r},${g},${b},${(alpha / 100).toFixed(2)})`
   ));
-  let particles = [];
   let width = 0;
   let height = 0;
   let dpr = 1;
@@ -61,8 +59,7 @@ export function initGalaxyCanvas() {
     return random() * width;
   }
 
-  function buildParticles() {
-    particles = [];
+  function paintField() {
     // A restrained field of fine dust; density makes cloud shapes, not bright particles or blur.
     const count = Math.max(1800, Math.min(3600, Math.round(width * height / 58)));
     const centerY = height * 0.49;
@@ -73,30 +70,26 @@ export function initGalaxyCanvas() {
       let y;
       let kind;
 
-      if (source < 0.38) {
+      if (source < 0.86) {
         x = sampleCloudX();
         const nx = (x / width - 0.5) * 2;
         const irregularity = 0.012 * Math.sin(nx * 7.2 + random() * 0.5) + 0.009 * Math.sin(nx * 13.4 + random());
-        // Main dust lane: broad and broken up, with no nucleus or closed orbit.
-        const spine = centerY + height * (0.035 * Math.sin(nx * 2.7 + 0.5) + 0.025 * Math.sin(nx * 5.3 - 0.7));
-        y = spine + normal() * height * (0.095 + irregularity);
-        kind = "main-dust";
-      } else if (source < 0.64) {
-        x = sampleCloudX();
-        const nx = (x / width - 0.5) * 2;
-        const irregularity = 0.012 * Math.sin(nx * 7.2 + random() * 0.5) + 0.009 * Math.sin(nx * 13.4 + random());
-        // Loose upper filament overlaps the main lane instead of reading as a separate body.
-        const spine = height * (0.30 + 0.075 * nx + 0.032 * Math.sin(nx * 3.7 + 0.9));
-        y = spine + normal() * height * (0.063 + irregularity * 0.6);
-        kind = "upper-dust";
-      } else if (source < 0.86) {
-        x = sampleCloudX();
-        const nx = (x / width - 0.5) * 2;
-        const irregularity = 0.012 * Math.sin(nx * 7.2 + random() * 0.5) + 0.009 * Math.sin(nx * 13.4 + random());
-        // A faint lower wisp gives the field depth but leaves open space between streams.
-        const spine = height * (0.68 - 0.055 * nx + 0.035 * Math.sin(nx * 3.1 - 0.8));
-        y = spine + normal() * height * (0.067 + irregularity * 0.6);
-        kind = "lower-dust";
+        if (source < 0.38) {
+          // Main dust lane: broad and broken up, with no nucleus or closed orbit.
+          const spine = centerY + height * (0.035 * Math.sin(nx * 2.7 + 0.5) + 0.025 * Math.sin(nx * 5.3 - 0.7));
+          y = spine + normal() * height * (0.095 + irregularity);
+          kind = "main-dust";
+        } else if (source < 0.64) {
+          // Loose upper filament overlaps the main lane instead of reading as a separate body.
+          const spine = height * (0.30 + 0.075 * nx + 0.032 * Math.sin(nx * 3.7 + 0.9));
+          y = spine + normal() * height * (0.063 + irregularity * 0.6);
+          kind = "upper-dust";
+        } else {
+          // A faint lower wisp gives the field depth but leaves open space between streams.
+          const spine = height * (0.68 - 0.055 * nx + 0.035 * Math.sin(nx * 3.1 - 0.8));
+          y = spine + normal() * height * (0.067 + irregularity * 0.6);
+          kind = "lower-dust";
+        }
       } else {
         // Sparse grains over the rest of the background.
         x = random() * width;
@@ -115,35 +108,19 @@ export function initGalaxyCanvas() {
       else alpha = 0.025 + random() * 0.07;
 
       const phase = random() * Math.PI * 2;
-      // Apply the small starting offset now so the point doesn't need to keep phase or kind.
-      particles.push({
-        x: x + Math.sin(phase) * 0.42,
-        y: y + Math.cos(phase) * 0.48,
-        size,
-        alpha,
-        color
-      });
-    }
-  }
-
-  function drawStaticField() {
-    context.clearRect(0, 0, width, height);
-
-    for (const particle of particles) {
-      const { x, y } = particle;
+      x += Math.sin(phase) * 0.42;
+      y += Math.cos(phase) * 0.48;
       if (x < -5 || x > width + 5 || y < -5 || y > height + 5) continue;
 
       // Keep the readout area quieter without hiding the moving CSS star trails.
       const nx = (x - width * 0.5) / (width * 0.26);
       const ny = (y - height * 0.44) / (height * 0.30);
       const centerQuiet = 1 - 0.64 * Math.exp(-((nx * nx) + (ny * ny)) * 1.05);
-      const alpha = Math.min(0.31, particle.alpha * centerQuiet);
+      alpha = Math.min(0.31, alpha * centerQuiet);
       const alphaStep = Math.min(36, Math.max(0, Math.round(alpha * 100)));
-      context.fillStyle = fillStyles[particle.color][alphaStep];
-      context.fillRect(x, y, particle.size, particle.size);
+      context.fillStyle = fillStyles[color][alphaStep];
+      context.fillRect(x, y, size, size);
     }
-    // The canvas retains the painted pixels, so release the temporary particle objects.
-    particles = [];
   }
 
   function resize() {
@@ -159,11 +136,9 @@ export function initGalaxyCanvas() {
     canvas.width = Math.round(width * dpr);
     canvas.height = Math.round(height * dpr);
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
-    buildParticles();
-    drawStaticField();
+    paintField();
   }
 
   // Particles are placed and painted only at startup and on resize. CSS handles the slight motion.
   new ResizeObserver(resize).observe(canvas.parentElement);
-  resize();
 }
