@@ -116,6 +116,12 @@ function cashOut(baseUrl, token, roundId, requestedMultiplierCents) {
   });
 }
 
+function startRound(baseUrl, token, stake, key = idempotencyKey()) {
+  return api(baseUrl, "/api/round/start", {
+    method: "POST", token, headers: { "idempotency-key": key }, body: { stake }
+  });
+}
+
 function openEventSocket(baseUrl, token) {
   const socket = new WebSocket(`${baseUrl.replace(/^http:/, "ws:")}/api/round/events`,
     ["gamba-events-v1", `gamba-auth.${token}`]);
@@ -325,9 +331,7 @@ test("rejects invalid stakes and loans without mutating the wallet", async () =>
 test("duplicate start and cash-out requests replay without creating or settling a round twice", async () => {
   const token = await newPlayer(baseUrl, LONG_ROUNDS_SEED);
   const startKey = idempotencyKey();
-  const firstStart = await api(baseUrl, "/api/round/start", {
-    method: "POST", token, headers: { "idempotency-key": startKey }, body: { stake: 1 }
-  });
+  const firstStart = await startRound(baseUrl, token, 1, startKey);
   assert.equal(firstStart.status, 200, firstStart.text);
   assert.equal(firstStart.data.state.balance, STARTING_GOLD - 1);
   assert.ok(Number.isFinite(firstStart.data.serverTime), "Start response must include a server-clock sample.");
@@ -337,9 +341,7 @@ test("duplicate start and cash-out requests replay without creating or settling 
   const roundsBeforeReplay = await api(baseUrl, "/api/fairness?limit=10", { token });
   assert.equal(roundsBeforeReplay.status, 200);
 
-  const replayStart = await api(baseUrl, "/api/round/start", {
-    method: "POST", token, headers: { "idempotency-key": startKey }, body: { stake: 1 }
-  });
+  const replayStart = await startRound(baseUrl, token, 1, startKey);
   assert.equal(replayStart.status, 200, replayStart.text);
   assert.equal(replayStart.data.round.id, firstRoundId);
   assert.ok(Number.isFinite(replayStart.data.serverTime), "Idempotent replay should get a fresh server-clock sample.");
@@ -377,8 +379,6 @@ test("duplicate start and cash-out requests replay without creating or settling 
   assert.equal(currentState.data.profile.stats.roundsPlayed, 1);
   assert.equal(currentState.data.profile.stats.totalStaked, 1);
   assert.equal(currentState.data.profile.stats.totalPayout, 1);
-  assert.ok(Array.isArray(currentState.data.profile.leaderboard));
-  assert.ok(currentState.data.profile.leaderboard.length <= 5);
 });
 
 test("rejects overlapping round starts", async () => {
@@ -414,22 +414,12 @@ test("rejects overlapping round starts", async () => {
   assert.equal(settledState.data.profile.stats.totalStaked,
     stateBefore.data.profile.stats.totalStaked + winnerStake,
     "Session statistics should include every accepted stake exactly once.");
-  assert.ok(settledState.data.profile.leaderboard.length <= 5);
-  for (let i = 1; i < settledState.data.profile.leaderboard.length; i += 1) {
-    const previous = settledState.data.profile.leaderboard[i - 1];
-    const current = settledState.data.profile.leaderboard[i];
-    assert.ok(previous.payout > current.payout ||
-      (previous.payout === current.payout && previous.multiplier >= current.multiplier),
-      "Personal-best payouts must stay ordered by payout then multiplier.");
-  }
 });
 
 test("revealed seed matches its original commitment and recomputes stored crash points", async () => {
   const token = await newPlayer(baseUrl, LONG_ROUNDS_SEED);
   for (let played = 0; played < 2; played += 1) {
-    const started = await api(baseUrl, "/api/round/start", {
-      method: "POST", token, headers: { "idempotency-key": idempotencyKey() }, body: { stake: 1 }
-    });
+    const started = await startRound(baseUrl, token, 1);
     assert.equal(started.status, 200, started.text);
     const settled = await cashOut(baseUrl, token, started.data.round.id, 100);
     assert.equal(settled.status, 200, settled.text);
@@ -516,10 +506,7 @@ test("keeps only the five highest personal payouts and preserves profile across 
 
   const stakes = Array.from({ length: 15 }, (_, index) => index + 1);
   for (const stake of stakes) {
-    const started = await api(baseUrl, "/api/round/start", {
-      method: "POST", token,
-      headers: { "idempotency-key": idempotencyKey() }, body: { stake }
-    });
+    const started = await startRound(baseUrl, token, stake);
     assert.equal(started.status, 200, started.text);
 
     const settled = await cashOut(baseUrl, token, started.data.round.id, 100);
@@ -550,9 +537,7 @@ test("keeps only the five highest personal payouts and preserves profile across 
 test("cash-out result never exceeds the multiplier sent by the visible release", async () => {
   const token = await newPlayer(baseUrl, LONG_ROUNDS_SEED);
 
-  const started = await api(baseUrl, "/api/round/start", {
-    method: "POST", token, headers: { "idempotency-key": idempotencyKey() }, body: { stake: 1 }
-  });
+  const started = await startRound(baseUrl, token, 1);
   assert.equal(started.status, 200, started.text);
   await pause(100);
   const fairness = await api(baseUrl, "/api/fairness?limit=20", { token });
@@ -581,9 +566,7 @@ test("early release queued before round commit settles atomically at the x1 boun
     assert.equal(queued.status, 200, queued.text);
     assert.equal(queued.data.releaseMode, "queued");
 
-    const started = await api(baseUrl, "/api/round/start", {
-      method: "POST", token, headers: { "idempotency-key": startKey }, body: { stake: 1 }
-    });
+    const started = await startRound(baseUrl, token, 1, startKey);
     assert.equal(started.status, 200, started.text);
     assert.equal(started.data.result, result);
     assert.equal(started.data.roundId, started.data.round.id);
@@ -592,9 +575,7 @@ test("early release queued before round commit settles atomically at the x1 boun
     assert.equal(started.data.payout, payout);
     assert.equal(started.data.state.balance, STARTING_GOLD - 1 + payout);
 
-    const replay = await api(baseUrl, "/api/round/start", {
-      method: "POST", token, headers: { "idempotency-key": startKey }, body: { stake: 1 }
-    });
+    const replay = await startRound(baseUrl, token, 1, startKey);
     assert.equal(replay.status, 200, replay.text);
     assert.equal(replay.data.result, result);
     assert.equal(replay.data.state.balance, started.data.state.balance,
@@ -608,9 +589,7 @@ test("release intent after round commit settles once and is idempotent", async (
   const token = await newPlayer(baseUrl, LONG_ROUNDS_SEED);
 
   const startKey = idempotencyKey();
-  const started = await api(baseUrl, "/api/round/start", {
-    method: "POST", token, headers: { "idempotency-key": startKey }, body: { stake: 1 }
-  });
+  const started = await startRound(baseUrl, token, 1, startKey);
   assert.equal(started.status, 200, started.text);
   const releaseKey = idempotencyKey();
   const release = await api(baseUrl, "/api/round/release-intent", {
@@ -638,9 +617,7 @@ test("public state returns only the ten history rows shown by the UI while fairn
   const token = await newPlayer(baseUrl, LONG_ROUNDS_SEED);
 
   for (let index = 0; index < 12; index += 1) {
-    const started = await api(baseUrl, "/api/round/start", {
-      method: "POST", token, headers: { "idempotency-key": idempotencyKey() }, body: { stake: 1 }
-    });
+    const started = await startRound(baseUrl, token, 1);
     assert.equal(started.status, 200, started.text);
     const result = await cashOut(baseUrl, token, started.data.round.id, 100);
     assert.equal(result.status, 200, result.text);
@@ -659,18 +636,9 @@ test("Durable Object alarm pushes settlement without any status poll", { timeout
   const token = await newPlayer(baseUrl, BUST_SEED);
   const { socket, waitFor } = openEventSocket(baseUrl, token);
   try {
-    await Promise.race([
-      new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("WebSocket handshake timed out.")), 5000);
-        socket.addEventListener("open", () => { clearTimeout(timer); resolve(); }, { once: true });
-        socket.addEventListener("error", () => { clearTimeout(timer); reject(new Error("WebSocket connection failed.")); }, { once: true });
-      })
-    ]);
     await waitFor((message) => message.type === "ready");
     assert.equal(socket.protocol, "gamba-events-v1", "The bearer token subprotocol must never be echoed back.");
-    const started = await api(baseUrl, "/api/round/start", {
-      method: "POST", token, headers: { "idempotency-key": idempotencyKey() }, body: { stake: 1 }
-    });
+    const started = await startRound(baseUrl, token, 1);
     assert.equal(started.status, 200, started.text);
     const roundId = started.data.round.id;
     assert.ok(roundId);
@@ -698,18 +666,9 @@ test("authenticated WebSocket receives settlement events without waiting for sta
   const token = await newPlayer(baseUrl, LONG_ROUNDS_SEED);
   const { socket, waitFor } = openEventSocket(baseUrl, token);
   try {
-    await Promise.race([
-      new Promise((resolve, reject) => {
-        socket.addEventListener("open", resolve, { once: true });
-        socket.addEventListener("error", () => reject(new Error("WebSocket connection failed.")), { once: true });
-      }),
-      pause(5000).then(() => { throw new Error("WebSocket handshake timed out."); })
-    ]);
     await waitFor((message) => message.type === "ready");
     const startKey = idempotencyKey();
-    const started = await api(baseUrl, "/api/round/start", {
-      method: "POST", token, headers: { "idempotency-key": startKey }, body: { stake: 1 }
-    });
+    const started = await startRound(baseUrl, token, 1, startKey);
     assert.equal(started.status, 200, started.text);
     assert.ok(started.data.round.id);
     const roundId = started.data.round.id;

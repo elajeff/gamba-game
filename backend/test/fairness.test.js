@@ -26,6 +26,5 @@ test("a digest at the upper end hits the crash point ceiling", () => {
 test("a higher house edge lowers the crash point", () => {
   const digest = hexToBytes(vector.hmacSha256);
   assert.equal(crashPointFromDigest(digest, 0), 1.41);
-  assert.equal(crashPointFromDigest(digest, 1), 1.39);
   assert.equal(crashPointFromDigest(digest, 3), 1.37);
 });

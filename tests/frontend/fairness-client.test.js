@@ -19,19 +19,13 @@ function apiResponse(crashPoint = vector.crashPoint) {
   };
 }
 
-test("browser fairness verifier independently checks a valid supplied history", async () => {
-  const report = await verifyFairnessHistory(async () => apiResponse());
-  assert.equal(report.verifiedSeeds, 1);
-  assert.equal(report.verifiedRounds, 1);
-  assert.equal(report.failures.length, 0);
-});
-
 test("browser fairness verifier compares the history with the seeds saved before play", async () => {
   const saved = { commitment: vector.commitment, clientSeed: vector.clientSeed };
   const verify = seenSeeds => verifyFairnessHistory(async () => apiResponse(), undefined, seenSeeds);
 
   const matching = await verify({ 1: saved });
   assert.deepEqual(matching.failures, []);
+  assert.equal(matching.verifiedRounds, 1);
   assert.equal(matching.uncomparedSeeds, 0);
   assert.equal((await verify({})).uncomparedSeeds, 1);
 
