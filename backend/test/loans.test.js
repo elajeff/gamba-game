@@ -41,12 +41,7 @@ function makeLoanHarness(initialState, { activeRound = null } = {}) {
     cachedIdempotent(key, action) {
       const saved = idempotency.get(key);
       if (!saved) return null;
-      if (saved.action !== action) {
-        const error = new Error("Idempotency key reused for another action");
-        error.status = 409;
-        error.code = "idempotency_key_reused";
-        throw error;
-      }
+      assert.equal(saved.action, action);
       return saved.response;
     },
     publicState(value) {
@@ -65,8 +60,7 @@ function makeLoanHarness(initialState, { activeRound = null } = {}) {
 
   return {
     session,
-    getState: () => structuredClone(storedState),
-    idempotency
+    getState: () => structuredClone(storedState)
   };
 }
 
