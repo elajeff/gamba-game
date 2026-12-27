@@ -20,8 +20,5 @@
     "globals": "17.15.1",
     "playwright": "1.65.0",
     "wrangler": "4.171.0"
-  },
-  "overrides": {
-    "undici": "7.30.1"
   }
 }

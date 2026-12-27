@@ -1,7 +1,6 @@
 # Dependencies and local Cloudflare state
 node_modules/
 backend/.dev.vars
-.mf/
 .wrangler/
 .env
 .env.*
