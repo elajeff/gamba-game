@@ -329,7 +329,7 @@ main { padding: 26px 0 28px; }
 
 .left-column, .side-column { display: flex; flex-direction: column; gap: 14px; }
 .left-column { min-width: 0; }
-.bet-panel, .loan-panel, .history-panel, .fairness-panel, .stats-panel, .leaderboard-panel { padding: 18px; }
+.bet-panel, .loan-panel, .history-panel, .stats-panel, .leaderboard-panel { padding: 18px; }
 .panel-heading { margin-bottom: 16px; }
 .panel-heading h2 { margin: 0; color: var(--text); font-size: 16px; font-weight: 680; letter-spacing: -0.02em; }
 .heading-unit { font-size: 10px; white-space: nowrap; }
@@ -489,7 +489,7 @@ main { padding: 26px 0 28px; }
   .game-panel { grid-column: 2; grid-row: 1; padding: 22px 20px 17px; }
   .side-column { grid-column: 2; grid-row: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
   .history-panel { grid-column: 1 / -1; }
-  .bet-panel, .loan-panel, .history-panel, .fairness-panel, .stats-panel, .leaderboard-panel { padding: 16px; }
+  .bet-panel, .loan-panel, .history-panel, .stats-panel, .leaderboard-panel { padding: 16px; }
   .insights-layout { gap: 14px; }
 }
 /* Responsive ordering keeps the live game first on narrower screens. */
