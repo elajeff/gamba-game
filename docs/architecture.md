@@ -16,6 +16,7 @@
 - `game-renderer.js` updates the DOM from supplied current state. It does not make network requests or decide game outcomes.
 - `galaxy-background.js` paints the background.
 - `fairness-client.js` retrieves paginated fairness history and verifies revealed commitments and completed rounds, including against the seeds, last round number and results saved during play. It reports results to `game.js`; it does not access the DOM.
+- `fairness-records.js` checks fairness records for duplicates, missing rounds and results that don't fit their crash point. The page and `tools/verify-fairness.js` both use it.
 - `backend/src/index.js` is the HTTP Worker entry point. It validates browser origins, authenticates session requests, forwards requests to the Durable Object and applies the CORS response headers.
 - `backend/src/api-utils.js` owns the common JSON response, bounded JSON parsing and expected API error helpers.
 - `backend/src/database-schema.js` contains table creation and indexes.
