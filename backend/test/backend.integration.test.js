@@ -725,6 +725,20 @@ test("authenticated WebSocket receives settlement events without waiting for sta
   }
 });
 
+test("concurrent starts with the same key make one round", async () => {
+  const token = await newPlayer(baseUrl, LONG_ROUNDS_SEED);
+  const key = idempotencyKey();
+  const starts = await Promise.all(Array.from({ length: 5 }, () => api(baseUrl, "/api/round/start", {
+    method: "POST", token, headers: { "idempotency-key": key }, body: { stake: 1 }
+  })));
+
+  for (const start of starts) {
+    assert.equal(start.status, 200, start.text);
+    assert.equal(start.data.round.id, starts[0].data.round.id);
+    assert.equal(start.data.state.balance, STARTING_GOLD - 1);
+  }
+});
+
 test("does not allow ending a healthy game with a positive balance", async () => {
   const token = await newPlayer(baseUrl, LONG_ROUNDS_SEED);
   const stateBefore = await api(baseUrl, "/api/state", { token });
