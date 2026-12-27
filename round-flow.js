@@ -391,6 +391,7 @@ export function createRoundFlow({
     game.recoveredRound = false;
     game.cashoutPending = false;
     game.pendingStart = null;
+    game.statusFailureCount = 0;
     stopAnimation();
     cancelStatusPolling();
     clearHoldState();
