@@ -220,6 +220,18 @@ test("the retry message gives the delay used while push events are down", { time
   await page.waitForFunction(() => document.querySelector("#round-message").textContent.includes("Retrying status in about 0.5s."));
 });
 
+test("failed status checks in one round don't delay the next round's", { timeout: 15000 }, async t => {
+  const { page } = await openGame(t, { dropEvents: true, failStatus: true });
+  await pressHold(page);
+  await page.waitForFunction(() => document.querySelector("#round-message").textContent.includes("Retrying status in about 2s."));
+  await page.keyboard.up("Space");
+  await expectSettled(page);
+
+  await pressHold(page);
+  await page.waitForFunction(() => document.querySelector("#round-status").textContent === "RUNNING");
+  await page.waitForRequest("**/api/round/status*", { timeout: 1000 });
+});
+
 test("a round played here but left out of the history fails verification", { timeout: 15000 }, async t => {
   const { page } = await openGame(t);
   await pressHold(page);
