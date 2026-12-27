@@ -6,20 +6,18 @@ export function recordSettledRound(sql, round, item) {
   const pushes = item.payout === item.stake ? 1 : 0;
   const scoreMultiplier = item.result === "CASHED OUT" ? item.multiplier : 0;
 
-  sql.exec(`INSERT INTO session_stats
-    (id,rounds_played,wins,losses,pushes,total_staked,total_payout,net_result,best_multiplier,best_payout,updated_at)
-    VALUES(1,1,?,?,?,?,?,?,?,?,?)
-    ON CONFLICT(id) DO UPDATE SET
-      rounds_played=session_stats.rounds_played+1,
-      wins=session_stats.wins+excluded.wins,
-      losses=session_stats.losses+excluded.losses,
-      pushes=session_stats.pushes+excluded.pushes,
-      total_staked=session_stats.total_staked+excluded.total_staked,
-      total_payout=session_stats.total_payout+excluded.total_payout,
-      net_result=session_stats.net_result+excluded.net_result,
-      best_multiplier=MAX(session_stats.best_multiplier,excluded.best_multiplier),
-      best_payout=MAX(session_stats.best_payout,excluded.best_payout),
-      updated_at=excluded.updated_at`,
+  sql.exec(`UPDATE session_stats SET
+      rounds_played=rounds_played+1,
+      wins=wins+?,
+      losses=losses+?,
+      pushes=pushes+?,
+      total_staked=total_staked+?,
+      total_payout=total_payout+?,
+      net_result=net_result+?,
+      best_multiplier=MAX(best_multiplier,?),
+      best_payout=MAX(best_payout,?),
+      updated_at=?
+    WHERE id=1`,
   wins, losses, pushes, item.stake, item.payout, item.net, scoreMultiplier, item.payout, item.at);
 
   // Busts and zero payouts never reach the leaderboard.
