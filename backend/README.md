@@ -61,6 +61,8 @@ Generate `SESSION_SECRET` separately. Keep a backup of both; if `SEED_ENCRYPTION
    npm.cmd run deploy
    ```
 
+4. For your own Worker, put the URL Wrangler prints in `backend-config.js`, and replace the `https://` and `wss://` addresses under `connect-src` in `index.html` with it. The browser blocks any address that isn't listed there.
+
 ## Endpoints
 
 Everything except `/health` and `POST /api/session` needs the token `POST /api/session` returns, sent as an `Authorization: Bearer <token>` header (the events WebSocket sends it as a `gamba-auth.` subprotocol instead). Endpoints marked "key" also need an `Idempotency-Key` header.
